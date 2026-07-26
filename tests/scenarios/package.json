@@ -5,8 +5,11 @@
   "type": "module",
   "dependencies": {
     "@rexfun/shared": "workspace:*",
-    "@solana/web3.js": "^1.95.8",
     "@solana/spl-token": "^0.4.9",
+    "@solana/web3.js": "^1.95.8",
     "dotenv": "^16.4.5"
+  },
+  "devDependencies": {
+    "@types/node": "^20"
   }
 }
