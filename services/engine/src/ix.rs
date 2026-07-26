@@ -156,11 +156,12 @@ pub fn execute_copy_ix(
 // ---- convert_excess_to_rex (canonical order — contract extension) ----------
 
 /// `convert_excess_to_rex(lamports, min_out)` — executor-signed, no fee,
-/// I6 post-check on-chain. Canonical account order (M1 program must adopt):
-/// `config, vault(mut), executor(signer, mut), rex_mint,
-///  vault_rex_ata(mut, init_if_needed), amm_program, token_program,
-///  associated_token_program, system_program` + remaining = test_amm swap
-/// accounts for the REX pool with the vault PDA as user.
+/// I6 post-check on-chain. Account order matches the PROGRAM's
+/// `ConvertExcessToRex` struct (programs/rexfun_vault/src/lib.rs — the program
+/// names pool/pool_ata so it can constrain them; audit 2026-07-26 reconciled
+/// this builder to it): `executor(signer, mut), config, vault(mut), rex_mint,
+/// vault_rex_ata(mut, init_if_needed), pool(mut), pool_ata(mut), amm_program,
+/// token_program, associated_token_program, system_program`.
 pub fn convert_excess_to_rex_ix(
     program: &Pubkey,
     test_amm: &Pubkey,
@@ -175,25 +176,27 @@ pub fn convert_excess_to_rex_ix(
     put_u64(&mut data, lamports);
     put_u64(&mut data, min_out);
 
-    let mut keys = vec![
+    let pool = crate::accounts::pool_pda(test_amm, rex_mint);
+    let keys = vec![
+        w(*executor, true),
         r(config_pda(program), false),
         w(vault, false),
-        w(*executor, true),
         r(*rex_mint, false),
         w(get_associated_token_address(&vault, rex_mint), false),
+        w(pool, false),
+        w(get_associated_token_address(&pool, rex_mint), false),
         r(*test_amm, false),
         r(token_program(), false),
         r(ata_program(), false),
         r(system_program::id(), false),
     ];
-    keys.extend(test_amm_swap_metas(test_amm, &vault, rex_mint));
 
     Instruction { program_id: *program, accounts: keys, data }
 }
 
-/// `close_position()` — executor path; qty == 0, rent → vault.
-/// Canonical order (contract extension): `vault(mut), subscription,
-/// position(mut), executor(signer, mut)`.
+/// `close_position()` — executor path; qty == 0, rent → vault. Account order
+/// matches the PROGRAM's `ClosePosition` struct (audit 2026-07-26 reconciled):
+/// `signer, config, vault(mut), subscription, position(mut, close = vault)`.
 pub fn close_position_ix(
     program: &Pubkey,
     executor: &Pubkey,
@@ -206,10 +209,11 @@ pub fn close_position_ix(
     Instruction {
         program_id: *program,
         accounts: vec![
+            r(*executor, true),
+            r(config_pda(program), false),
             w(vault, false),
             r(subscription, false),
             w(position_pda(program, &subscription, mint), false),
-            w(*executor, true),
         ],
         data: ix_discriminator("close_position").to_vec(),
     }

@@ -83,13 +83,6 @@ fn ix_discriminator(name: &str) -> [u8; 8] {
     d
 }
 
-fn account_discriminator(name: &str) -> [u8; 8] {
-    let h = hash(format!("account:{name}").as_bytes()).to_bytes();
-    let mut d = [0u8; 8];
-    d.copy_from_slice(&h[..8]);
-    d
-}
-
 /// Compose the devnet test_amm `swap` instruction ABI (INTERFACES §3):
 /// accounts: user(vault, s, w), mint, pool(w), pool_ata(w), user_ata(w),
 /// token_program, system_program · args: (sol_to_token: bool, amount_in, min_out).
@@ -331,7 +324,7 @@ pub mod rexfun_vault {
                 i = (i + 1) % cuts.len();
             }
 
-            for (sub, cut) in subs.iter_mut().zip(cuts.iter()) {
+            for (sub, &cut) in subs.iter_mut().zip(cuts.iter()) {
                 sub.allocation -= cut; // floored at deployed by construction
                 sub.exit(&crate::ID)?; // write back (remaining account)
             }
@@ -907,26 +900,23 @@ fn accrue_referral<'info>(
                 &[seeds],
             )?;
         }
-        let mut data = referral_info.try_borrow_mut_data()?;
-        data[..8].copy_from_slice(&account_discriminator("Referral"));
         let fresh = Referral {
             referrer: *referrer,
             accrued: 0,
             lifetime_accrued: 0,
             claimed: 0,
         };
-        fresh.serialize(&mut &mut data[8..])?;
+        let mut data = referral_info.try_borrow_mut_data()?;
+        // try_serialize writes discriminator + fields.
+        fresh.try_serialize(&mut data.as_mut())?;
     }
 
-    // Deserialize, mutate, write back.
+    // Deserialize (discriminator-checked), mutate, write back.
     require!(referral_info.owner == &crate::ID, RexError::BadReferralAccount);
     let mut state: Referral = {
         let data = referral_info.try_borrow_data()?;
-        require!(
-            data.len() >= 8 && data[..8] == account_discriminator("Referral"),
-            RexError::BadReferralAccount
-        );
-        Referral::deserialize(&mut &data[8..]).map_err(|_| RexError::BadReferralAccount)?
+        Referral::try_deserialize(&mut data.as_ref())
+            .map_err(|_| RexError::BadReferralAccount)?
     };
     require!(state.referrer == *referrer, RexError::BadReferralAccount);
     state.accrued = state.accrued.checked_add(amount).ok_or(RexError::Overflow)?;
@@ -936,7 +926,7 @@ fn accrue_referral<'info>(
         .ok_or(RexError::Overflow)?;
     {
         let mut data = referral_info.try_borrow_mut_data()?;
-        state.serialize(&mut &mut data[8..])?;
+        state.try_serialize(&mut data.as_mut())?;
     }
     // Claimable lamports live on the PDA itself (I5 path 3).
     move_lamports(vault_info, referral_info, amount)?;
