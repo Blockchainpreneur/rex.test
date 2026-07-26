@@ -1,0 +1,6 @@
+packages:
+  - apps/web
+  - services/api
+  - packages/shared
+  - tools/synth
+  - tests/scenarios

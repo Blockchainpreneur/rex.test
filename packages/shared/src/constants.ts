@@ -1,0 +1,17 @@
+import { PublicKey } from '@solana/web3.js';
+
+export const REXFUN_VAULT_PROGRAM_ID = new PublicKey('AnaAkEFCfU3BK4QnPq9PqkXLgK8ZhbQ1vFDbk4nuPPR2');
+export const TEST_AMM_PROGRAM_ID = new PublicKey('BaFepAr14EsgngXvXRqcYbkHNM3fjhobdwABTqyw8CBi');
+
+export const LAMPORTS_PER_SOL = 1_000_000_000n;
+export const MIN_RESERVE_LAMPORTS = 50_000_000n; // 0.05 SOL
+export const MIN_ALLOCATION_LAMPORTS = 250_000_000n; // 0.25 SOL
+export const DUST_FLOOR_LAMPORTS = 20_000_000n; // 0.02 SOL buy skip
+export const PERF_BPS = 2000n;
+export const REFERRAL_BPS = 500n;
+export const COPY_CAP_USD = 750;
+export const WAC_SCALE = 1_000_000_000n; // wac ×1e9
+
+// PRD §1.4 — the ONLY fee copy allowed anywhere in UI/marketing:
+export const FEE_DISCLOSURE = 'Variable performance fee on profits — you never pay on losses.';
+export const PAUSE_COPY = 'Pausing stops new entries; exits keep mirroring';

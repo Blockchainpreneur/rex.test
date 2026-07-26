@@ -1,0 +1,13 @@
+node_modules/
+.keys/
+.env.local
+.env
+data/
+target/
+!target/deploy/rexfun_vault-keypair.json
+!target/deploy/test_amm-keypair.json
+dist/
+.next/
+test-ledger/
+*.log
+.DS_Store
