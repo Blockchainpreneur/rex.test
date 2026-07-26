@@ -9,7 +9,7 @@
 //! documented error until M6. The devnet build never calls Jupiter (A3).
 
 use anyhow::{anyhow, Result};
-use solana_sdk::compute_budget::ComputeBudgetInstruction;
+use solana_compute_budget_interface::ComputeBudgetInstruction;
 use solana_sdk::instruction::Instruction;
 use solana_sdk::message::{v0, VersionedMessage};
 use solana_sdk::pubkey::Pubkey;
@@ -187,10 +187,11 @@ async fn simulate_units(
 }
 
 async fn p75_priority_fee(chain: &Chain) -> Option<u64> {
+    let addrs = [chain.cfg.program_id];
     let fees = chain
         .rpc
         .once("get_recent_prioritization_fees", || {
-            chain.rpc.client.get_recent_prioritization_fees(&[chain.cfg.program_id])
+            chain.rpc.client.get_recent_prioritization_fees(&addrs)
         })
         .await
         .ok()?;

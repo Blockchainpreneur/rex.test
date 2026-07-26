@@ -123,7 +123,7 @@ async fn main() -> Result<()> {
                         solana_client::rpc_config::RpcTransactionConfig {
                             encoding: Some(UiTransactionEncoding::Base64),
                             commitment: Some(
-                                solana_sdk::commitment_config::CommitmentConfig::confirmed(),
+                                solana_commitment_config::CommitmentConfig::confirmed(),
                             ),
                             max_supported_transaction_version: Some(0),
                         },

@@ -23,8 +23,13 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signa
 futures-util = "0.3"
 solana-client = "4"
 solana-sdk = "4"
-solana-transaction-status = "4"
+# The whole crate is empty without agave-unstable-api (4.1.2 gates lib.rs on it).
+solana-transaction-status = { version = "4", features = ["agave-unstable-api"] }
 solana-account-decoder = "4"
+# sdk 4 dropped these facade modules — dedicated crates now.
+solana-commitment-config = "3"
+solana-sdk-ids = "3"
+solana-compute-budget-interface = "3"
 spl-associated-token-account = "8"
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

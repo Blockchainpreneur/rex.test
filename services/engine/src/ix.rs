@@ -13,7 +13,7 @@
 
 use solana_sdk::instruction::{AccountMeta, Instruction};
 use solana_sdk::pubkey::Pubkey;
-use solana_sdk::system_program;
+use solana_sdk_ids::system_program;
 use spl_associated_token_account::get_associated_token_address;
 use std::str::FromStr;
 

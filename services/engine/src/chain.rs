@@ -6,7 +6,7 @@ use anyhow::{anyhow, Context, Result};
 use solana_account_decoder::UiAccountEncoding;
 use solana_client::rpc_config::{RpcAccountInfoConfig, RpcProgramAccountsConfig};
 use solana_client::rpc_filter::{Memcmp, RpcFilterType};
-use solana_sdk::commitment_config::CommitmentConfig;
+use solana_commitment_config::CommitmentConfig;
 use solana_sdk::pubkey::Pubkey;
 use spl_associated_token_account::get_associated_token_address;
 use std::collections::HashMap;
@@ -197,11 +197,15 @@ impl Chain {
             .retry("get_program_accounts", || {
                 self.rpc
                     .client
-                    .get_program_accounts_with_config(&program_id, cfg.clone())
+                    .get_program_ui_accounts_with_config(&program_id, cfg.clone())
             })
             .await
             .with_context(|| format!("GPA for {disc_name}"))?;
-        Ok(accounts.into_iter().map(|(k, a)| (k, a.lamports, a.data)).collect())
+        // rpc-client 4.x returns UiAccount; Base64 encoding above makes decode infallible.
+        Ok(accounts
+            .into_iter()
+            .filter_map(|(k, a)| a.data.decode().map(|d| (k, a.lamports, d)))
+            .collect())
     }
 
     /// All Vault PDAs (pda, lamports, decoded).

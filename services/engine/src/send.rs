@@ -87,10 +87,11 @@ pub async fn send_and_confirm(
         last_send_err = Some(e.to_string());
     }
 
+    let sigs = [sig];
     loop {
         // Poll status.
         let statuses = rpc
-            .once("get_signature_statuses", || rpc.client.get_signature_statuses(&[sig]))
+            .once("get_signature_statuses", || rpc.client.get_signature_statuses(&sigs))
             .await;
         if let Ok(resp) = statuses {
             if let Some(Some(st)) = resp.value.first() {
@@ -98,7 +99,7 @@ pub async fn send_and_confirm(
                     return Ok(SendOutcome::Failed(format!("tx error: {err:?}")));
                 }
                 if st.satisfies_commitment(
-                    solana_sdk::commitment_config::CommitmentConfig::confirmed(),
+                    solana_commitment_config::CommitmentConfig::confirmed(),
                 ) {
                     return Ok(SendOutcome::Landed {
                         sig: sig.to_string(),

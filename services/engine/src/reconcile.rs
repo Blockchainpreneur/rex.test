@@ -379,7 +379,7 @@ impl Reconciler {
             .retry("get_account_reconcile", || {
                 self.chain.rpc.client.get_account_with_commitment(
                     &key,
-                    solana_sdk::commitment_config::CommitmentConfig::confirmed(),
+                    solana_commitment_config::CommitmentConfig::confirmed(),
                 )
             })
             .await?;
