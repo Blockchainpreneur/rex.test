@@ -41,6 +41,12 @@ export default function AppShell() {
 
   const [tab, setTab] = useState<Tab>('home');
   const [sheet, setSheet] = useState<SheetState>(null);
+  // Onboarding gates on an explicit flag so the allocate step survives the
+  // moment vault.exists flips true after the first deposit (§6.6).
+  const [onboarding, setOnboarding] = useState<boolean | null>(null);
+  useEffect(() => {
+    setOnboarding(null); // re-evaluate per wallet
+  }, [owner]);
   const [shareDataUrl, setShareDataUrl] = useState<string | null>(null);
   const [balanceBump, setBalanceBump] = useState(0);
 
@@ -188,7 +194,8 @@ export default function AppShell() {
     );
   }
 
-  if (!v.exists) {
+  if (onboarding === null && !v.exists) setOnboarding(true);
+  if (onboarding ?? !v.exists) {
     return (
       <Onboarding
         owner={owner}
@@ -197,6 +204,7 @@ export default function AppShell() {
         refresh={async () => {
           await mutateVault();
         }}
+        onDone={() => setOnboarding(false)}
       />
     );
   }

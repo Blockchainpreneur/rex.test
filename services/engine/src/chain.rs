@@ -180,7 +180,7 @@ impl Chain {
         }
     }
 
-    async fn program_accounts(&self, disc_name: &str) -> Result<Vec<(Pubkey, Vec<u8>)>> {
+    async fn program_accounts(&self, disc_name: &str) -> Result<Vec<(Pubkey, u64, Vec<u8>)>> {
         let disc = account_discriminator(disc_name).to_vec();
         let program_id = self.cfg.program_id;
         let cfg = RpcProgramAccountsConfig {
@@ -201,15 +201,15 @@ impl Chain {
             })
             .await
             .with_context(|| format!("GPA for {disc_name}"))?;
-        Ok(accounts.into_iter().map(|(k, a)| (k, a.data)).collect())
+        Ok(accounts.into_iter().map(|(k, a)| (k, a.lamports, a.data)).collect())
     }
 
-    /// All Vault PDAs (pda, decoded).
-    pub async fn all_vaults(&self) -> Result<Vec<(Pubkey, VaultAcc)>> {
+    /// All Vault PDAs (pda, lamports, decoded).
+    pub async fn all_vaults(&self) -> Result<Vec<(Pubkey, u64, VaultAcc)>> {
         let raw = self.program_accounts("Vault").await?;
         let mut out = Vec::with_capacity(raw.len());
-        for (pda, data) in raw {
-            out.push((pda, decode_vault(&data)?));
+        for (pda, lamports, data) in raw {
+            out.push((pda, lamports, decode_vault(&data)?));
         }
         Ok(out)
     }
@@ -217,7 +217,7 @@ impl Chain {
     pub async fn all_subscriptions(&self) -> Result<Vec<(Pubkey, SubscriptionAcc)>> {
         let raw = self.program_accounts("Subscription").await?;
         let mut out = Vec::with_capacity(raw.len());
-        for (pda, data) in raw {
+        for (pda, _lamports, data) in raw {
             out.push((pda, decode_subscription(&data)?));
         }
         Ok(out)
@@ -226,7 +226,7 @@ impl Chain {
     pub async fn all_positions(&self) -> Result<Vec<(Pubkey, PositionAcc)>> {
         let raw = self.program_accounts("Position").await?;
         let mut out = Vec::with_capacity(raw.len());
-        for (pda, data) in raw {
+        for (pda, _lamports, data) in raw {
             out.push((pda, decode_position(&data)?));
         }
         Ok(out)

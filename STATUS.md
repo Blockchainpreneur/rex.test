@@ -7,6 +7,13 @@ Milestone: M0 · Gate: red · Last green suites: none · Current task: scaffold 
 - `FullSizeRender.jpeg` not present on this machine; UI built to §6.0 token spec (the textual encoding of that reference). Pixel-match gate deferred until the image exists.
 - Supabase: no credentials in devnet zero-input boot → storage layer defaults to local SQLite with identical schema; `SUPABASE_URL` present switches driver. (§0.1 executability contract requires a scripted default for every external input.)
 
+## apps/web (written, not yet installed/run — orchestrator builds serially)
+- COMPLETE per PRD §6 + INTERFACES §6: app/ (layout, page, manifest, /r/[code] cookie route), lib/ (api, useApi, ws, tx, share, store, format), 17 components (AppShell, Home, StrategyCard/Sheet, StrategiesTab, ActivityTab, WalletTab, Deposit/Withdraw/Referrals sheets, Onboarding, ShareModal, ClaimBar, TabBar, Sheet, Landing, ui, Providers), 2 vitest suites (fee-copy §1.4 source-scan, share-once §6.5 gate), 6 Playwright specs (onboarding, privacy-mask, claim, pause-copy A5, daily-image once-only, referral bind) + e2e/helpers.ts API mocks.
+- Units per API decision: `*Sol` = SOL floats; `allocBySid/deployedBySid/lossCarryBySid` = lamports ints; `totalBalanceLamports` lamports.
+- Deviations built-to (coordinator-resolved): POST /referrals/bind consumed non-fatally; fidelity renders "—" + client-side median matchedMs; card toggle-off ⇒ `unsubscribe` with A5 copy; entry→exit rendered as timestamps; devnet SOL price fixed 150 (mainnet: Jupiter lite 10 s).
+- e2e specs run UI-level against `pnpm dev` + route mocks; full-flow (signatures landing) is the S1–S14 devnet matrix. UnsafeBurner adapter enabled devnet-only for Playwright connects.
+- Pending orchestrator: `pnpm install`, `pnpm -C apps/web test`, `next build`, pixel pass vs FullSizeRender.jpeg (image still absent).
+
 ## services/api (written, not yet installed/run — orchestrator builds serially)
 - Full Fastify service per INTERFACES §6 + tests (s9/prepare/referrals). `pnpm install` + `pnpm -C services/api test` pending on orchestrator.
 - ⚠ CONTRACT EXTENSION: INTERFACES §2 pins account order only for `execute_copy`. Owner-ix account orders (init_vault, deposit, withdraw, subscribe, set_allocation, unsubscribe, claim_referral, owner_swap_rex_to_sol) are DEFINED in `services/api/src/anchorIx.ts` — the M1 program MUST adopt these orders or anchorIx.ts must change in lockstep.

@@ -8,7 +8,6 @@ import { useMemo } from 'react';
 import type { StrategyPublic, TradePublic, VaultPublic } from '@rexfun/shared';
 import { useSettings } from '@/lib/store';
 import {
-  fmtPct,
   fmtSol,
   fmtUsd,
   lamportsToSol,

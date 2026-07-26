@@ -1,0 +1,21 @@
+[package]
+name = "test_amm"
+version = "0.1.0"
+description = "Devnet-only constant-product AMM fixture (PRD A3 / INTERFACES §3). Never shipped to mainnet: rexfun_vault only whitelists it under its `devnet` feature (I8)."
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "test_amm"
+
+[features]
+default = []
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+cpi = ["no-entrypoint"]
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+
+[dependencies]
+anchor-lang = { version = "1.1.2", features = ["init-if-needed"] }
+anchor-spl = "1.1.2"

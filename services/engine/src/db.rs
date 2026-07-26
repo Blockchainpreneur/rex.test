@@ -343,6 +343,69 @@ impl Db {
         })
     }
 
+    /// (allocation, deployed) for one subscription mirror row.
+    pub fn positions_owner_sub_row(&self, owner: &str, sid: u16) -> Result<Option<(u64, u64)>> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT allocation, deployed FROM subscriptions WHERE vault = ?1 AND sid = ?2",
+                params![owner, sid],
+                |r| {
+                    Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64))
+                },
+            )
+            .optional()
+        })
+    }
+
+    pub fn sub_loss_carry(&self, owner: &str, sid: u16) -> Result<Option<u64>> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT loss_carry FROM subscriptions WHERE vault = ?1 AND sid = ?2",
+                params![owner, sid],
+                |r| Ok(r.get::<_, i64>(0)? as u64),
+            )
+            .optional()
+        })
+    }
+
+    pub fn set_sub_loss_carry(&self, owner: &str, sid: u16, loss_carry: u64) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE subscriptions SET loss_carry = ?3 WHERE vault = ?1 AND sid = ?2",
+                params![owner, sid, loss_carry as i64],
+            )
+            .map(|_| ())
+        })
+    }
+
+    /// Inline mirror maintenance between reconciler sweeps (chain remains the
+    /// authority; the 60 s reconcile overwrites any drift).
+    pub fn adjust_sub_deployed(&self, owner: &str, sid: u16, delta: i64) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE subscriptions
+                 SET deployed = MAX(0, deployed + ?3)
+                 WHERE vault = ?1 AND sid = ?2",
+                params![owner, sid, delta],
+            )
+            .map(|_| ())
+        })
+    }
+
+    /// Referrer base58 for a vault owner (None = non-referred).
+    pub fn vault_referrer(&self, owner: &str) -> Result<Option<String>> {
+        Ok(self
+            .with(|c| {
+                c.query_row(
+                    "SELECT referrer FROM vaults WHERE owner = ?1",
+                    params![owner],
+                    |r| r.get::<_, Option<String>>(0),
+                )
+                .optional()
+            })?
+            .flatten())
+    }
+
     /// Owners with an active, non-exit-requested subscription to `sid` (buy fan-out).
     pub fn active_subscribers(&self, sid: u16) -> Result<Vec<String>> {
         self.with(|c| {
@@ -539,6 +602,32 @@ impl Db {
                  WHERE vault = ?1 AND ts >= ?2",
                 params![owner, since_ts],
                 |r| r.get::<_, i64>(0),
+            )
+        })
+    }
+
+    /// sid of the most recent fill touching (owner, mint) — orphan repair.
+    pub fn last_fill_sid(&self, owner: &str, mint: &str) -> Result<Option<u16>> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT sid FROM fills WHERE vault = ?1 AND mint = ?2 ORDER BY id DESC LIMIT 1",
+                params![owner, mint],
+                |r| Ok(r.get::<_, i64>(0)? as u16),
+            )
+            .optional()
+        })
+    }
+
+    /// Σ landed to_referrer across every vault referred by `referrer`
+    /// (referral lifetime assert, PRD §5).
+    pub fn referrer_accrual_sum(&self, referrer: &str) -> Result<u64> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT COALESCE(SUM(f.to_referrer), 0) FROM fills f
+                 JOIN vaults v ON v.owner = f.vault
+                 WHERE v.referrer = ?1 AND f.status = 'LANDED'",
+                params![referrer],
+                |r| Ok(r.get::<_, i64>(0)? as u64),
             )
         })
     }

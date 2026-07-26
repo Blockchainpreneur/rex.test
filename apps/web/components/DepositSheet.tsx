@@ -1,0 +1,120 @@
+'use client';
+
+// Deposit sheet — chips 1/5/10/Max, one signature (incl. init_vault on first
+// deposit — kind `deposit_init`, server composes). §6.6 REX line verbatim:
+// "Amounts over $750 are auto-secured in $REX" — no further in-app explanation.
+
+import { useEffect, useState } from 'react';
+import { useConnection, useWallet } from '@solana/wallet-adapter-react';
+import { fmtSol } from '@/lib/format';
+import { prepareSignSend } from '@/lib/tx';
+import Sheet from './Sheet';
+
+const FEE_BUFFER_SOL = 0.01; // keep dust for the tx fee on Max
+
+export function DepositBody({
+  owner,
+  onDone,
+}: {
+  owner: string;
+  onDone: () => void;
+}) {
+  const { connection } = useConnection();
+  const wallet = useWallet();
+  const [walletSol, setWalletSol] = useState<number | null>(null);
+  const [amount, setAmount] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    if (!wallet.publicKey) return;
+    connection
+      .getBalance(wallet.publicKey)
+      .then((l) => {
+        if (alive) setWalletSol(l / 1e9);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [connection, wallet.publicKey]);
+
+  const maxSol = walletSol != null ? Math.max(0, walletSol - FEE_BUFFER_SOL) : null;
+  const chips: { label: string; value: number | null }[] = [
+    { label: '1', value: 1 },
+    { label: '5', value: 5 },
+    { label: '10', value: 10 },
+    { label: 'Max', value: maxSol },
+  ];
+
+  const deposit = async () => {
+    if (busy || !amount || amount <= 0 || !wallet.signTransaction) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await prepareSignSend(connection, wallet as never, 'deposit_init', owner, {
+        lamports: Math.round(amount * 1e9),
+      });
+      onDone();
+    } catch {
+      setError('Transaction failed. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4 pb-2">
+      <div className="flex justify-between gap-2">
+        {chips.map((c) => (
+          <button
+            key={c.label}
+            type="button"
+            className="chip flex-1"
+            aria-pressed={amount != null && c.value != null && Math.abs(amount - c.value) < 1e-9}
+            disabled={c.value == null || c.value <= 0}
+            data-testid={`deposit-chip-${c.label.toLowerCase()}`}
+            onClick={() => setAmount(c.value)}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+      {amount != null && <p className="t-metric text-center">{fmtSol(amount)}</p>}
+      {walletSol != null && <p className="t-label text-center">Wallet: {fmtSol(walletSol)}</p>}
+      {/* §6.6 line — the only in-app REX explanation */}
+      <p className="t-label text-center" data-testid="rex-line">
+        Amounts over $750 are auto-secured in $REX
+      </p>
+      {error && <p className="t-label pnl-neg text-center">{error}</p>}
+      <button
+        type="button"
+        className="btn"
+        disabled={busy || !amount || amount <= 0 || !wallet.signTransaction}
+        data-testid="deposit-submit"
+        onClick={() => void deposit()}
+      >
+        Deposit
+      </button>
+    </div>
+  );
+}
+
+export default function DepositSheet({
+  open,
+  onClose,
+  owner,
+  onDone,
+}: {
+  open: boolean;
+  onClose: () => void;
+  owner: string;
+  onDone: () => void;
+}) {
+  return (
+    <Sheet open={open} onClose={onClose} title="Deposit">
+      <DepositBody owner={owner} onDone={onDone} />
+    </Sheet>
+  );
+}
