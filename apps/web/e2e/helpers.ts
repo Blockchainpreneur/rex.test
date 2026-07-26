@@ -125,8 +125,16 @@ export async function mockApi(page: Page, opts: MockOpts = {}) {
   });
 }
 
-/** Connect the devnet UnsafeBurner wallet through the wallet-adapter modal. */
+/** Connect the devnet UnsafeBurner wallet through the wallet-adapter modal.
+ *  The adapter may autoConnect before we get to click — in that case the
+ *  connect button never renders and there is nothing to do. */
 export async function connectBurner(page: Page) {
-  await page.getByTestId('connect').click();
+  const connect = page.getByTestId('connect');
+  try {
+    await connect.waitFor({ state: 'visible', timeout: 8_000 });
+  } catch {
+    return; // autoConnect already landed
+  }
+  await connect.click();
   await page.getByRole('button', { name: /Burner Wallet/i }).click();
 }

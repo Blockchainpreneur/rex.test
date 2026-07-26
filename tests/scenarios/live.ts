@@ -26,8 +26,11 @@ async function prepare(kind: string, owner: PublicKey, params: Record<string, un
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ kind, owner: owner.toBase58(), params }),
   });
-  assert(r.ok, `prepare ${kind} → ${r.status}: ${await r.text()}`);
-  return r.json() as Promise<{ txBase64: string }>;
+  // Read the body ONCE — a template literal with `await r.text()` evaluates
+  // eagerly even when r.ok is true, poisoning the later .json() read.
+  const body = await r.text();
+  assert(r.ok, `prepare ${kind} → ${r.status}: ${body}`);
+  return JSON.parse(body) as { txBase64: string };
 }
 
 async function signAndSend(c: Ctx, user: Keypair, txBase64: string): Promise<string> {
@@ -36,31 +39,78 @@ async function signAndSend(c: Ctx, user: Keypair, txBase64: string): Promise<str
   return sendAndConfirmTransaction(c.conn, tx, [user], { commitment: 'confirmed' });
 }
 
-async function fundedUser(c: Ctx, sol: number): Promise<Keypair> {
-  const u = Keypair.generate();
-  const tx = new Transaction().add(
-    SystemProgram.transfer({
-      fromPubkey: c.ops.publicKey, toPubkey: u.publicKey, lamports: Math.round(sol * LAMPORTS_PER_SOL),
-    }),
-  );
-  await sendAndConfirmTransaction(c.conn, tx, [c.ops], { commitment: 'confirmed' });
+/** PERSISTENT scenario user (keyed by label under .keys/) topped up to `sol`.
+ *  A throwaway keypair orphans its on-chain subscription on any failed run —
+ *  orphans then split the §4.3 impact budget forever and dust every copy.
+ *  Reusing the same keypair makes re-runs overwrite the same vault/sub PDAs
+ *  and only funds the shortfall. */
+async function fundedUser(c: Ctx, sol: number, label = 's1'): Promise<Keypair> {
+  const { existsSync, writeFileSync, mkdirSync } = await import('node:fs');
+  const path = new URL(`../../.keys/scenario_user_${label}.json`, import.meta.url).pathname;
+  let u: Keypair;
+  if (existsSync(path)) {
+    u = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path, 'utf8'))));
+  } else {
+    u = Keypair.generate();
+    mkdirSync(new URL('../../.keys/', import.meta.url).pathname, { recursive: true });
+    writeFileSync(path, JSON.stringify(Array.from(u.secretKey)), { mode: 0o600 });
+  }
+  const have = await c.conn.getBalance(u.publicKey, 'confirmed');
+  const want = Math.round(sol * LAMPORTS_PER_SOL);
+  if (have < want) {
+    const tx = new Transaction().add(
+      SystemProgram.transfer({
+        fromPubkey: c.ops.publicKey, toPubkey: u.publicKey, lamports: want - have,
+      }),
+    );
+    await sendAndConfirmTransaction(c.conn, tx, [c.ops], { commitment: 'confirmed' });
+  }
   return u;
 }
 
 const vaultLamports = async (c: Ctx, owner: PublicKey) =>
   (await c.conn.getBalance(vaultPda(owner), 'confirmed'));
 
+/** Re-run-proof vault prep for the copy scenarios (persistent users):
+ *  1. clear any stale subscription a previous failed run left active
+ *     (a live sub would make subscribe() fail and split the impact budget);
+ *  2. top the vault's FREE balance up to `targetFree`, funding the wallet
+ *     from ops only for the shortfall. */
+async function ensureFreshVault(c: Ctx, user: Keypair, sid: number, targetFree: number) {
+  try {
+    const unsub = await prepare('unsubscribe', user.publicKey, { sid });
+    await signAndSend(c, user, unsub.txBase64);
+    await sleep(8000); // engine bulk-exit returns deployed → free
+  } catch {
+    /* no vault or no active sub — nothing to reset */
+  }
+  const v = await (await fetch(`${API}/vault/${user.publicKey.toBase58()}`)).json();
+  const free = v.exists ? Math.round(Number(v.freeSol) * LAMPORTS_PER_SOL) : 0;
+  if (free >= targetFree) return;
+  const shortfall = targetFree - free;
+  // wallet needs shortfall + fee/rent cushion
+  const bal = await c.conn.getBalance(user.publicKey, 'confirmed');
+  const wantWallet = shortfall + 30_000_000;
+  if (bal < wantWallet) {
+    const tx = new Transaction().add(SystemProgram.transfer({
+      fromPubkey: c.ops.publicKey, toPubkey: user.publicKey, lamports: wantWallet - bal,
+    }));
+    await sendAndConfirmTransaction(c.conn, tx, [c.ops], { commitment: 'confirmed' });
+  }
+  const dep = await prepare('deposit_init', user.publicKey, { lamports: shortfall });
+  await signAndSend(c, user, dep.txBase64);
+}
+
 export const scenarios = [
   {
     id: 'S1', desc: 'non-referred lifecycle: deposit → subscribe → copies → withdraw',
     run: async (c: Ctx) => {
-      const user = await fundedUser(c, 0.9);
-      const dep = await prepare('deposit_init', user.publicKey, { lamports: 600_000_000 });
-      await signAndSend(c, user, dep.txBase64);
+      const user = await fundedUser(c, 0.03, 's1');
+      const sid = 2; // virgin sid — no orphan subscriptions splitting the impact budget
+      await ensureFreshVault(c, user, sid, 600_000_000);
       assert((await vaultLamports(c, user.publicKey)) >= 600_000_000, 'deposit not credited');
 
-      const sid = c.strategies[0].sid;
-      const sub = await prepare('subscribe', user.publicKey, { sid, allocation: 300_000_000 });
+      const sub = await prepare('subscribe', user.publicKey, { sid, allocation: 550_000_000 });
       await signAndSend(c, user, sub.txBase64);
 
       // wait ≤3 leader intervals for at least one copied fill to land for this vault
@@ -68,7 +118,9 @@ export const scenarios = [
       let copied = false;
       while (Date.now() < deadline && !copied) {
         const v = await (await fetch(`${API}/vault/${user.publicKey.toBase58()}`)).json();
-        copied = Object.values(v.deployedBySid ?? {}).some((d) => Number(d) > 0);
+        // real copies are ≥ the 0.02 SOL dust floor; ignore the few-lamport
+        // cost-basis truncation residue a previous unwind can leave behind
+        copied = Object.values(v.deployedBySid ?? {}).some((d) => Number(d) > 10_000_000);
         if (!copied) await sleep(3000);
       }
       assert(copied, 'no copy landed within 90 s of subscribing (engine/leader down?)');
@@ -78,7 +130,7 @@ export const scenarios = [
       await signAndSend(c, user, unsub.txBase64);
       await sleep(8000); // engine bulk-exit ≤5 s + margin
       const before = await c.conn.getBalance(user.publicKey);
-      const wd = await prepare('withdraw', user.publicKey, { lamports: 100_000_000 });
+      const wd = await prepare('withdraw', user.publicKey, { lamports: 50_000_000 });
       await signAndSend(c, user, wd.txBase64);
       assert((await c.conn.getBalance(user.publicKey)) > before, 'withdraw did not credit owner');
     },
@@ -86,8 +138,8 @@ export const scenarios = [
   {
     id: 'S2', desc: 'referred lifecycle: bind → deposit_init injects referrer → accrual path → claim ix valid',
     run: async (c: Ctx) => {
-      const referrer = await fundedUser(c, 0.05);
-      const invitee = await fundedUser(c, 0.6);
+      const referrer = await fundedUser(c, 0.002, 'ref'); // never signs — only its pubkey is bound
+      const invitee = await fundedUser(c, 0.06, 'invitee');
       // bind BEFORE first connect (cookie flow server-side)
       const codeRes = await (await fetch(`${API}/referrals/${referrer.publicKey.toBase58()}`)).json();
       const bind = await fetch(`${API}/referrals/bind`, {
@@ -95,7 +147,7 @@ export const scenarios = [
         body: JSON.stringify({ wallet: invitee.publicKey.toBase58(), code: codeRes.code }),
       });
       assert(bind.ok, `bind → ${bind.status}`);
-      const dep = await prepare('deposit_init', invitee.publicKey, { lamports: 400_000_000 });
+      const dep = await prepare('deposit_init', invitee.publicKey, { lamports: 50_000_000 });
       await signAndSend(c, invitee, dep.txBase64);
       // on-chain referrer must be set (decode Vault: skip 8-byte disc + owner(32) → Option tag)
       const info = await c.conn.getAccountInfo(vaultPda(invitee.publicKey), 'confirmed');
@@ -116,11 +168,11 @@ export const scenarios = [
   {
     id: 'S6', desc: 'withdraw_with_unwind composes swap+withdraw in ONE tx (single signature)',
     run: async (c: Ctx) => {
-      const user = await fundedUser(c, 0.4);
-      const dep = await prepare('deposit_init', user.publicKey, { lamports: 200_000_000 });
+      const user = await fundedUser(c, 0.08, 's6');
+      const dep = await prepare('deposit_init', user.publicKey, { lamports: 50_000_000 });
       await signAndSend(c, user, dep.txBase64);
       const r = await prepare('withdraw_with_unwind', user.publicKey, {
-        lamports: 50_000_000, rexQty: 0, minOut: 0,
+        lamports: 30_000_000, rexQty: 0, minOut: 0,
       }).catch((e) => e as Error);
       // With zero REX held the API may reject rexQty 0 — accept either a 2-ix tx or a
       // clean validation error; what is FORBIDDEN is a 2-signature flow.
@@ -135,17 +187,17 @@ export const scenarios = [
   {
     id: 'S7', desc: 'unsubscribe → engine bulk-exits open positions ≤5 s, zero extra signatures',
     run: async (c: Ctx) => {
-      const user = await fundedUser(c, 0.9);
-      await signAndSend(c, user, (await prepare('deposit_init', user.publicKey, { lamports: 600_000_000 })).txBase64);
-      const sid = c.strategies[0].sid;
-      await signAndSend(c, user, (await prepare('subscribe', user.publicKey, { sid, allocation: 300_000_000 })).txBase64);
+      const user = await fundedUser(c, 0.03, 's1');
+      const sid = 2; // virgin sid — no orphan subscriptions splitting the impact budget
+      await ensureFreshVault(c, user, sid, 550_000_000);
+      await signAndSend(c, user, (await prepare('subscribe', user.publicKey, { sid, allocation: 500_000_000 })).txBase64);
       // wait for an open position (deployed > 0)
       const dl = Date.now() + 90_000;
       let deployed = 0;
       while (Date.now() < dl && deployed === 0) {
         const v = await (await fetch(`${API}/vault/${user.publicKey.toBase58()}`)).json();
         deployed = Number(Object.values(v.deployedBySid ?? {})[0] ?? 0);
-        if (!deployed) await sleep(3000);
+        if (deployed <= 10_000_000) { deployed = 0; await sleep(3000); }
       }
       assert(deployed > 0, 'no position opened within 90 s — cannot test bulk exit');
       const t0 = Date.now();
@@ -155,7 +207,9 @@ export const scenarios = [
       let cleared = false;
       while (Date.now() < dl2 && !cleared) {
         const v = await (await fetch(`${API}/vault/${user.publicKey.toBase58()}`)).json();
-        cleared = Number(Object.values(v.deployedBySid ?? {})[0] ?? 0) === 0;
+        // flat ⇒ deployed collapses to the cost-basis truncation residue
+        // (< 1000 lamports; open positions carry ≥ 0.02 SOL basis each)
+        cleared = Number(Object.values(v.deployedBySid ?? {})[0] ?? 0) <= 1_000;
         if (!cleared) await sleep(1000);
       }
       assert(cleared, `positions not exited within 15 s of unsubscribe (t+${Date.now() - t0} ms)`);

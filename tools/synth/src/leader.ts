@@ -76,7 +76,7 @@ function log(leader: string, kind: string, mint: string, amounts: string, sig: s
   console.log(`${new Date().toISOString()} leader=${leader} kind=${kind} mint=${mint} ${amounts} sig=${sig}`);
 }
 
-const RESERVE_LAMPORTS = 200_000_000n; // keep 0.2 SOL for fees/rent
+const RESERVE_LAMPORTS = 100_000_000n; // keep 0.1 SOL for fees/rent
 const SLIPPAGE_NUM = 90n; // min_out = 90% of quote
 const SLIPPAGE_DEN = 100n;
 
@@ -88,7 +88,17 @@ async function doBuy(conn: Connection, l: LeaderCtx, mints: MintCtx[]): Promise<
   const m = pick(mints);
   const bal = await getBalanceLamports(conn, l.kp.publicKey);
   const spendable = bal > RESERVE_LAMPORTS ? bal - RESERVE_LAMPORTS : 0n;
-  const amountIn = mulFrac(spendable, 0.05 + rand() * 0.1); // 5–15%
+  // Devnet guard window (pools ≈1.9 SOL): every §4 guard must pass at once.
+  // The chase guard compares the COPY's effective price (quoted on the
+  // post-leader pool, own impact included) vs leader_fill × 1.03, which
+  // reduces to (leader_in + copy_in) ≤ 3% × pool_sol. With copy =
+  // leader_in × alloc/equity (dust floor 0.02) and equity ≈ 0.47 SOL /
+  // alloc 0.55, the window solves to a 0.021–0.023 SOL leader notional.
+  const amountIn = 21_000_000n + BigInt(Math.floor(rand() * 2_000_000));
+  if (spendable < 40_000_000n) {
+    log(l.name, 'buy-skip', m.symbol, `reason=low-sol balance=${lamportsToSolStr(bal)}`, '-');
+    return;
+  }
   if (amountIn < 10_000_000n) {
     log(l.name, 'buy-skip', m.symbol, `reason=low-sol balance=${lamportsToSolStr(bal)}`, '-');
     return;
@@ -150,7 +160,7 @@ async function doTrap(conn: Connection, l: LeaderCtx, mints: MintCtx[]): Promise
     case 0: {
       // TRAP: SOL transfer to another own wallet — SOL delta with no token leg
       const to = pick(l.others);
-      const lamports = BigInt(randInt(10, 50)) * 1_000_000n; // 0.01–0.05 SOL
+      const lamports = BigInt(randInt(2, 6)) * 1_000_000n; // 0.002–0.006 SOL — classification cares about the shape, not the size; keep leader equity stable
       const sig = await sendTx(conn, [solTransferIx(l.kp.publicKey, to.publicKey, lamports)], l.kp, [], `trap-sol(${l.name})`);
       log(l.name, 'trap-sol-transfer', '-', `lamports=${lamports} to=${to.publicKey.toBase58().slice(0, 8)}`, sig);
       return;
@@ -161,7 +171,7 @@ async function doTrap(conn: Connection, l: LeaderCtx, mints: MintCtx[]): Promise
       if (heldMint === null) return doTrap4Fallback(conn, l);
       const { m, qty } = heldMint;
       const to = pick(l.others);
-      const amount = mulFrac(qty, 0.1);
+      const amount = mulFrac(qty, 0.02); // small: token traps also move equity to another wallet
       if (amount === 0n) return doTrap4Fallback(conn, l);
       const sig = await sendTx(
         conn,
@@ -255,15 +265,25 @@ function main(): void {
   const conn = getConnection();
   const leaderKps = sj.strategies.map((s) => loadKeypair(s.keyfile));
   const mints: MintCtx[] = sj.mints.map((m) => ({ mint: new PublicKey(m.mint), symbol: m.symbol }));
-  const leaders: LeaderCtx[] = sj.strategies.map((s, i) => {
-    const kp = leaderKps[i];
-    if (kp === undefined) throw new Error('unreachable');
-    return {
-      name: s.name,
-      kp,
-      others: leaderKps.filter((_, j) => j !== i),
-    };
-  });
+  // LEADER_ONLY=<name> restricts the loop to one leader. Idle leaders with
+  // spendable<min would otherwise sell one-directionally and slowly drain the
+  // SYN pools' SOL below the ~1.2 SOL guard-window floor.
+  const only = process.env.LEADER_ONLY;
+  const leaders: LeaderCtx[] = sj.strategies
+    .map((s, i) => {
+      const kp = leaderKps[i];
+      if (kp === undefined) throw new Error('unreachable');
+      return {
+        name: s.name,
+        kp,
+        others: leaderKps.filter((_, j) => j !== i),
+      };
+    })
+    .filter((l) => only === undefined || l.name === only);
+  if (leaders.length === 0) {
+    console.error(`FATAL: LEADER_ONLY=${only} matches no strategy.`);
+    process.exit(1);
+  }
 
   console.log(
     `leader loop up: ${leaders.length} leaders × ${mints.length} mints, ` +
