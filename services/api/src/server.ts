@@ -1,0 +1,52 @@
+// Rex.fun API — Fastify on API_PORT (4100). Reader of the engine's sqlite
+// mirror + tx-prepare + WS stream. One RW connection; the API writes ONLY
+// referrals / claims / vaults-upsert (see src/db.ts header).
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import websocket from '@fastify/websocket';
+import { Chain } from './chain.js';
+import { Db } from './db.js';
+import { DB_ABS_PATH, ENV } from './env.js';
+import { registerActivityRoutes } from './routes/activity.js';
+import { registerPrepareRoutes } from './routes/prepare.js';
+import { registerReferralsRoutes } from './routes/referrals.js';
+import { registerStrategiesRoutes } from './routes/strategies.js';
+import { registerVaultRoutes } from './routes/vault.js';
+import { registerStream } from './ws.js';
+
+async function main(): Promise<void> {
+  const app = Fastify({ logger: true });
+
+  await app.register(cors, {
+    origin: ['http://localhost:3000'],
+    methods: ['GET', 'POST'],
+  });
+  await app.register(websocket);
+
+  const db = new Db(DB_ABS_PATH);
+  const chain = new Chain();
+
+  registerStrategiesRoutes(app, db);
+  registerVaultRoutes(app, db, chain);
+  registerActivityRoutes(app, db);
+  registerReferralsRoutes(app, db, chain);
+  registerPrepareRoutes(app, db, chain);
+  registerStream(app, db, chain);
+
+  app.get('/health', async () => ({ ok: true, network: ENV.NETWORK }));
+
+  const close = async (): Promise<void> => {
+    await app.close();
+    db.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', () => void close());
+  process.on('SIGTERM', () => void close());
+
+  await app.listen({ port: ENV.API_PORT, host: '0.0.0.0' });
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

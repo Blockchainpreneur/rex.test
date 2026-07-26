@@ -50,6 +50,45 @@ export function shortAddr(addr: string): string {
   return addr.length > 10 ? `${addr.slice(0, 4)}…${addr.slice(-4)}` : addr;
 }
 
+/** Median of a list (client-side median matched-ms — API exposes per-trade only). */
+export function median(xs: number[]): number | null {
+  if (xs.length === 0) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+interface RealizedLike {
+  exitTs: number;
+  sizeSol: number;
+  pnlPct: number;
+  strategyName: string;
+}
+
+/** Realized PnL of one completed trade in SOL (size × pct — realized only, §6.1). */
+export function tradePnlSol(t: RealizedLike): number {
+  return (t.sizeSol * t.pnlPct) / 100;
+}
+
+/** Cumulative realized equity series — discrete steps at trade close (§6.1). */
+export function realizedSeries(
+  trades: RealizedLike[],
+  strategyName?: string,
+  sinceTs?: number,
+): number[] {
+  const xs = trades
+    .filter((t) => (!strategyName || t.strategyName === strategyName) && (!sinceTs || t.exitTs >= sinceTs))
+    .sort((a, b) => a.exitTs - b.exitTs);
+  let acc = 0;
+  const series = xs.map((t) => (acc += tradePnlSol(t)));
+  return series.length >= 2 ? series : [0, ...series];
+}
+
+/** Sum of realized PnL (SOL) since a timestamp — the 24h Δ (§6.1, realized only). */
+export function realizedDelta(trades: RealizedLike[], sinceTs: number): number {
+  return trades.filter((t) => t.exitTs >= sinceTs).reduce((acc, t) => acc + tradePnlSol(t), 0);
+}
+
 export function solscanTxUrl(sig: string): string {
   const network = process.env.NEXT_PUBLIC_NETWORK ?? 'devnet';
   return network === 'mainnet' ? `https://solscan.io/tx/${sig}` : `https://solscan.io/tx/${sig}?cluster=devnet`;

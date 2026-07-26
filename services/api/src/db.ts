@@ -78,6 +78,16 @@ interface CompletedTradeRow {
 
 const DAY_S = 86_400;
 
+/** Engine-owned tables may not exist yet on a fresh boot — read as empty. */
+function safeRead<T>(fallback: T, fn: () => T): T {
+  try {
+    return fn();
+  } catch (e) {
+    if (e instanceof Error && /no such table/.test(e.message)) return fallback;
+    throw e;
+  }
+}
+
 export class Db {
   readonly raw: Database.Database;
 
@@ -104,17 +114,19 @@ export class Db {
   // ── strategies (read-only) ─────────────────────────────────────────────────
 
   listStrategies(): StrategyRow[] {
-    return this.raw
-      .prepare('SELECT * FROM strategies ORDER BY id')
-      .all() as StrategyRow[];
+    return safeRead([] as StrategyRow[], () =>
+      this.raw.prepare('SELECT * FROM strategies ORDER BY id').all() as StrategyRow[],
+    );
   }
 
   latestMetrics(sid: number): MetricsRow {
-    const row = this.raw
-      .prepare(
-        'SELECT roi_7d, win_rate FROM strategy_metrics_daily WHERE sid = ? ORDER BY day DESC LIMIT 1',
-      )
-      .get(sid) as MetricsRow | undefined;
+    const row = safeRead<MetricsRow | undefined>(undefined, () =>
+      this.raw
+        .prepare(
+          'SELECT roi_7d, win_rate FROM strategy_metrics_daily WHERE sid = ? ORDER BY day DESC LIMIT 1',
+        )
+        .get(sid) as MetricsRow | undefined,
+    );
     return row ?? { roi_7d: null, win_rate: null };
   }
 
@@ -138,25 +150,29 @@ export class Db {
   }
 
   lastTradesForStrategy(sid: number, limit = 10): TradePublic[] {
-    const rows = this.raw
-      .prepare(
-        `SELECT ct.*, s.name AS strategy_name FROM completed_trades ct
-         LEFT JOIN strategies s ON s.id = ct.sid
-         WHERE ct.sid = ? ORDER BY ct.id DESC LIMIT ?`,
-      )
-      .all(sid, limit) as CompletedTradeRow[];
+    const rows = safeRead([] as CompletedTradeRow[], () =>
+      this.raw
+        .prepare(
+          `SELECT ct.*, s.name AS strategy_name FROM completed_trades ct
+           LEFT JOIN strategies s ON s.id = ct.sid
+           WHERE ct.sid = ? ORDER BY ct.id DESC LIMIT ?`,
+        )
+        .all(sid, limit) as CompletedTradeRow[],
+    );
     return rows.map((r) => this.mapTrade(r));
   }
 
   /** 7-day realized equity series (SOL, one point/day, cumulative over window). */
   sparkForStrategy(sid: number, nowTs = Math.floor(Date.now() / 1000)): number[] {
     const from = nowTs - 7 * DAY_S;
-    const rows = this.raw
-      .prepare(
-        `SELECT CAST(exit_ts / ${DAY_S} AS INTEGER) AS day_epoch, SUM(pnl_sol) AS pnl
-         FROM completed_trades WHERE sid = ? AND exit_ts > ? GROUP BY day_epoch`,
-      )
-      .all(sid, from) as Array<{ day_epoch: number; pnl: number }>;
+    const rows = safeRead([] as Array<{ day_epoch: number; pnl: number }>, () =>
+      this.raw
+        .prepare(
+          `SELECT CAST(exit_ts / ${DAY_S} AS INTEGER) AS day_epoch, SUM(pnl_sol) AS pnl
+           FROM completed_trades WHERE sid = ? AND exit_ts > ? GROUP BY day_epoch`,
+        )
+        .all(sid, from) as Array<{ day_epoch: number; pnl: number }>,
+    );
     const byDay = new Map(rows.map((r) => [r.day_epoch, r.pnl]));
     const todayEpoch = Math.floor(nowTs / DAY_S);
     const spark: number[] = [];
@@ -174,52 +190,62 @@ export class Db {
     cursor: number | null,
     limit = 20,
   ): { items: TradePublic[]; nextCursor: number | null } {
-    const rows = this.raw
-      .prepare(
-        `SELECT ct.*, s.name AS strategy_name FROM completed_trades ct
-         LEFT JOIN strategies s ON s.id = ct.sid
-         WHERE ct.vault IN (?, ?) AND (? IS NULL OR ct.id < ?)
-         ORDER BY ct.id DESC LIMIT ?`,
-      )
-      .all(owner, pda, cursor, cursor, limit + 1) as CompletedTradeRow[];
+    const rows = safeRead([] as CompletedTradeRow[], () =>
+      this.raw
+        .prepare(
+          `SELECT ct.*, s.name AS strategy_name FROM completed_trades ct
+           LEFT JOIN strategies s ON s.id = ct.sid
+           WHERE ct.vault IN (?, ?) AND (? IS NULL OR ct.id < ?)
+           ORDER BY ct.id DESC LIMIT ?`,
+        )
+        .all(owner, pda, cursor, cursor, limit + 1) as CompletedTradeRow[],
+    );
     const page = rows.slice(0, limit);
     const nextCursor = rows.length > limit ? (page[page.length - 1]?.id ?? null) : null;
     return { items: page.map((r) => this.mapTrade(r)), nextCursor };
   }
 
   tradesAfterId(owner: string, pda: string, afterId: number): TradePublic[] {
-    const rows = this.raw
-      .prepare(
-        `SELECT ct.*, s.name AS strategy_name FROM completed_trades ct
-         LEFT JOIN strategies s ON s.id = ct.sid
-         WHERE ct.vault IN (?, ?) AND ct.id > ? ORDER BY ct.id ASC`,
-      )
-      .all(owner, pda, afterId) as CompletedTradeRow[];
+    const rows = safeRead([] as CompletedTradeRow[], () =>
+      this.raw
+        .prepare(
+          `SELECT ct.*, s.name AS strategy_name FROM completed_trades ct
+           LEFT JOIN strategies s ON s.id = ct.sid
+           WHERE ct.vault IN (?, ?) AND ct.id > ? ORDER BY ct.id ASC`,
+        )
+        .all(owner, pda, afterId) as CompletedTradeRow[],
+    );
     return rows.map((r) => this.mapTrade(r));
   }
 
   maxTradeId(): number {
-    const row = this.raw
-      .prepare('SELECT COALESCE(MAX(id), 0) AS m FROM completed_trades')
-      .get() as { m: number };
-    return row.m;
+    return safeRead(0, () => {
+      const row = this.raw
+        .prepare('SELECT COALESCE(MAX(id), 0) AS m FROM completed_trades')
+        .get() as { m: number };
+      return row.m;
+    });
   }
 
   realizedPnlLamports(owner: string, pda: string): number {
-    const row = this.raw
-      .prepare(
-        'SELECT COALESCE(SUM(pnl_sol), 0) AS pnl FROM completed_trades WHERE vault IN (?, ?)',
-      )
-      .get(owner, pda) as { pnl: number };
-    return row.pnl;
+    return safeRead(0, () => {
+      const row = this.raw
+        .prepare(
+          'SELECT COALESCE(SUM(pnl_sol), 0) AS pnl FROM completed_trades WHERE vault IN (?, ?)',
+        )
+        .get(owner, pda) as { pnl: number };
+      return row.pnl;
+    });
   }
 
   // ── subscriptions (read-only mirror; aggregate lamports only — A9) ─────────
 
   subscriptionsFor(owner: string, pda: string): SubscriptionRow[] {
-    return this.raw
-      .prepare('SELECT * FROM subscriptions WHERE vault IN (?, ?)')
-      .all(owner, pda) as SubscriptionRow[];
+    return safeRead([] as SubscriptionRow[], () =>
+      this.raw
+        .prepare('SELECT * FROM subscriptions WHERE vault IN (?, ?)')
+        .all(owner, pda) as SubscriptionRow[],
+    );
   }
 
   // ── vaults (API upserts on first-connect; engine owns the money columns) ───
@@ -272,15 +298,17 @@ export class Db {
 
   /** Invitees with ≥1 active subscription (aggregate count only). */
   countActiveInvited(referrer: string): number {
-    const row = this.raw
-      .prepare(
-        `SELECT COUNT(DISTINCT r.wallet) AS n FROM referrals r
-         JOIN vaults v ON v.owner = r.wallet
-         JOIN subscriptions sub ON sub.vault IN (v.owner, v.pda) AND sub.active = 1
-         WHERE r.referrer = ?`,
-      )
-      .get(referrer) as { n: number };
-    return row.n;
+    return safeRead(0, () => {
+      const row = this.raw
+        .prepare(
+          `SELECT COUNT(DISTINCT r.wallet) AS n FROM referrals r
+           JOIN vaults v ON v.owner = r.wallet
+           JOIN subscriptions sub ON sub.vault IN (v.owner, v.pda) AND sub.active = 1
+           WHERE r.referrer = ?`,
+        )
+        .get(referrer) as { n: number };
+      return row.n;
+    });
   }
 
   // ── claims (API-owned log) ─────────────────────────────────────────────────

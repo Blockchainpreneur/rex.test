@@ -76,10 +76,11 @@ export interface SynthEnv {
   network: string;
   rpcHttpUrl: string;
   rpcWsUrl: string;
-  poolDepthSol: number; // POOL_DEPTH_SOL, default 2
+  poolDepthSol: number; // POOL_DEPTH_SOL, default 0.5 (budget: ops_dev holds ~10 devnet SOL; INTERFACES.md example shows 2 — override via env when funds allow)
   minPoolSol: number; // MIN_POOL_SOL, default 0.25
   solPriceUsd: number; // SOL_PRICE_USD, default 150
-  strategySol: number; // STRATEGY_SOL, default 1.5 — leader funding target
+  strategySol: number; // STRATEGY_SOL, default 0.8 — leader funding target (budget-constrained)
+  opsBufferSol: number; // OPS_BUFFER_SOL, default 1 — SOL kept in ops for the human tester's Phantom
   leaderIntervalS: number; // LEADER_INTERVAL_S, default 20
   apiPort: number;
   dbPath: string;
@@ -110,10 +111,11 @@ export function loadEnv(): SynthEnv {
     network: str('NETWORK', 'devnet'),
     rpcHttpUrl: str('RPC_HTTP_URL', 'https://api.devnet.solana.com'),
     rpcWsUrl: str('RPC_WS_URL', 'wss://api.devnet.solana.com/'),
-    poolDepthSol: num('POOL_DEPTH_SOL', 2),
+    poolDepthSol: num('POOL_DEPTH_SOL', 0.5),
     minPoolSol: num('MIN_POOL_SOL', 0.25),
     solPriceUsd: num('SOL_PRICE_USD', 150),
-    strategySol: num('STRATEGY_SOL', 1.5),
+    strategySol: num('STRATEGY_SOL', 0.8),
+    opsBufferSol: num('OPS_BUFFER_SOL', 1),
     leaderIntervalS: num('LEADER_INTERVAL_S', 20),
     apiPort: num('API_PORT', 4100),
     dbPath: str('DB_PATH', 'data/rex.db'),
@@ -432,10 +434,13 @@ export function removeLiquidityIx(payer: PublicKey, mint: PublicKey, solAmount: 
 // ---------------------------------------------------------------------------
 // rexfun_vault admin instruction builders
 //
-// !! ACCOUNT ORDER ASSUMPTION — INTERFACES.md §2 pins names + args + the
-// !! execute_copy account order, but does NOT pin account orders for the
-// !! admin/init instructions. The orders below are the canonical Anchor
-// !! pattern and MUST match programs/rexfun_vault/src/lib.rs:
+// !! ACCOUNT ORDER CONTRACT EXTENSION — INTERFACES.md §2 pins names + args +
+// !! the execute_copy account order, but does NOT pin account orders for the
+// !! admin/init instructions. services/api/src/anchorIx.ts pins the OWNER-ix
+// !! orders the same way (canonical orders the M1 program MUST adopt, or the
+// !! builders update in lockstep). The admin orders below follow the identical
+// !! convention (signer first, then PDAs, system_program last) and MUST match
+// !! programs/rexfun_vault/src/lib.rs:
 // !!   init_config:       payer(s,mut), config(init ["config"], mut), system_program
 // !!   register_strategy: admin(s,mut), config, strategy(init ["strategy",id], mut), system_program
 // !!   register_executor: admin(s), config(mut)

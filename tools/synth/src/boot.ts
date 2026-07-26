@@ -33,7 +33,6 @@ import {
   REPO_ROOT,
   ROOT_ENV_PATH,
   WEB_ENV_PATH,
-  TOKENS_PER_SOL,
   type MintEntry,
   type StrategiesJson,
   type SynthEnv,
@@ -112,7 +111,11 @@ const PROGRAMS: ProgramPlan[] = [
 function synthDepthLamports(env: SynthEnv, i: number): bigint {
   const base = SYNTH_BASE_DEPTHS_SOL[i];
   if (base === undefined) throw new Error(`no base depth for synth index ${i}`);
-  return solToLamports(base * (env.poolDepthSol / 2));
+  const scaled = solToLamports(base * (env.poolDepthSol / 2));
+  // Never seed a pool below the engine's devnet blocklist floor (MIN_POOL_SOL,
+  // INTERFACES.md §4) — floor at 1.2× so leader sells can't blocklist it either.
+  const floor = solToLamports(env.minPoolSol * 1.2);
+  return scaled > floor ? scaled : floor;
 }
 
 // ---------------------------------------------------------------------------
@@ -162,13 +165,19 @@ function fundingTargets(env: SynthEnv, w: Wallets): FundingTarget[] {
   ];
 }
 
-/** Rough rent for a program deploy: programdata ≈ 2× .so size headroom × ~6960 lamports/byte + fees. */
+/** Rough NET rent for a program deploy: programdata ≈ .so size × ~6960 lamports/byte
+ *  + write-tx fees. Deliberately un-padded — the deploy buffer account rent is
+ *  refunded on success, and over-estimating here would make the hard funding gate
+ *  spuriously block a ~10 SOL ops_dev (budget reality). If a deploy still fails
+ *  on funds, boot is idempotent: top up and re-run. */
 function estimateDeployCost(soPath: string): bigint {
-  const size = existsSync(soPath) ? statSync(soPath).size : 400_000;
-  return BigInt(Math.ceil(size * 1.2)) * 6960n + 10_000_000n;
+  const size = existsSync(soPath) ? statSync(soPath).size : 350_000;
+  return BigInt(size) * 6960n + 20_000_000n;
 }
 
-async function computeOpsNeeded(conn: Connection, env: SynthEnv, w: Wallets, shortfalls: bigint): Promise<bigint> {
+/** Lamports ops must hold to complete boot (deploys + pools + wallet top-ups + misc).
+ *  Does NOT include the Phantom buffer — that is enforced softly in fundKeys. */
+async function computeOpsNeeded(conn: Connection, env: SynthEnv, shortfalls: bigint): Promise<bigint> {
   let needed = shortfalls;
   for (const p of PROGRAMS) {
     const info = await getAccountInfoRetry(conn, p.programId);
@@ -212,17 +221,31 @@ async function fundKeys(conn: Connection, env: SynthEnv, w: Wallets): Promise<vo
   if (total === 0n) {
     console.log('[fund] all wallets already at target balances — skipping');
   }
-  const opsNeeded = (await computeOpsNeeded(conn, env, w, total)) ;
+  // Budget reality: ops_dev holds ~10 devnet SOL total. `required` is what boot
+  // actually spends; `buffer` (OPS_BUFFER_SOL, default 1) is kept aside so the
+  // human tester can fund Phantom from ops afterwards. required is a HARD gate
+  // (30 min wait), the buffer a SOFT gate (3 min, then proceed with a warning).
+  const required = await computeOpsNeeded(conn, env, total);
+  const buffer = solToLamports(env.opsBufferSol);
   let opsBal = await getBalanceLamports(conn, w.ops.publicKey);
-  console.log(`[fund] ops balance ${lamportsToSolStr(opsBal)} SOL; estimated needed ${lamportsToSolStr(opsNeeded)} SOL`);
+  console.log(
+    `[fund] ops balance ${lamportsToSolStr(opsBal)} SOL; estimated spend ${lamportsToSolStr(required)} SOL ` +
+      `+ ${lamportsToSolStr(buffer)} SOL Phantom buffer`,
+  );
 
-  const deadline = Date.now() + 30 * 60 * 1000; // 30 min
-  while (opsBal < opsNeeded) {
-    const missing = opsNeeded - opsBal;
+  const hardDeadline = Date.now() + 30 * 60 * 1000; // required shortfall: wait up to 30 min
+  const softDeadline = Date.now() + 3 * 60 * 1000; // buffer-only shortfall: wait up to 3 min
+  while (opsBal < required + buffer) {
+    if (opsBal >= required && Date.now() > softDeadline) {
+      console.warn(
+        `[fund] WARNING: proceeding with ops at ${lamportsToSolStr(opsBal)} SOL — boot needs are covered ` +
+          `but ops may finish below the ${lamportsToSolStr(buffer)} SOL Phantom buffer.`,
+      );
+      break;
+    }
     console.log(
-      `[fund] ops UNDERFUNDED — missing ${lamportsToSolStr(missing)} SOL ` +
-        `(have ${lamportsToSolStr(opsBal)}, need ~${lamportsToSolStr(opsNeeded)}). ` +
-        'Waiting for external airdrop loop; also requesting airdrops myself…',
+      `[fund] ops below target — have ${lamportsToSolStr(opsBal)}, want ~${lamportsToSolStr(required + buffer)} ` +
+        `(hard minimum ${lamportsToSolStr(required)}). Waiting for external airdrop loop; also requesting airdrops myself…`,
     );
     // best-effort self airdrops (devnet caps apply; failures ignored)
     const airdropTargets = [w.ops, ...targets.filter((t) => (per.get(t.label) ?? 0n) > 0n).map((t) => t.kp)];
@@ -234,8 +257,8 @@ async function fundKeys(conn: Connection, env: SynthEnv, w: Wallets): Promise<vo
         /* airdrop faucet dry — expected, ignore */
       }
     }
-    if (Date.now() > deadline) {
-      console.error(`FATAL: ops still missing ${lamportsToSolStr(opsNeeded - opsBal)} SOL after 30 min — top up ${w.ops.publicKey.toBase58()} and re-run pnpm boot (idempotent).`);
+    if (opsBal < required && Date.now() > hardDeadline) {
+      console.error(`FATAL: ops still missing ${lamportsToSolStr(required - opsBal)} SOL after 30 min — top up ${w.ops.publicKey.toBase58()} and re-run pnpm boot (idempotent).`);
       process.exit(1);
     }
     await sleep(30_000);
@@ -519,7 +542,7 @@ function writeEnvFiles(env: SynthEnv, w: Wallets, rexMint: PublicKey): void {
 // Step 6 — summary
 // ---------------------------------------------------------------------------
 
-function printSummary(w: Wallets, rexMint: PublicKey, sj: StrategiesJson): void {
+function printSummary(w: Wallets, rexMint: PublicKey, sj: StrategiesJson, opsBalance: bigint): void {
   const rows: Array<[string, string]> = [
     ['rexfun_vault program', REXFUN_VAULT_PROGRAM_ID.toBase58()],
     ['test_amm program', TEST_AMM_PROGRAM_ID.toBase58()],
@@ -542,10 +565,13 @@ function printSummary(w: Wallets, rexMint: PublicKey, sj: StrategiesJson): void 
   const width = Math.max(...rows.map(([k]) => k.length));
   console.log('\n=== devnet bootstrap complete ===');
   for (const [k, v] of rows) console.log(`  ${k.padEnd(width)}  ${v}`);
+  console.log(`\n  ops_dev remaining balance: ${lamportsToSolStr(opsBalance)} SOL (buffer kept for the human tester)`);
   console.log('\nRemaining human steps:');
   console.log('  1. Orchestrator: start daemons — pnpm leader · engine · api · web');
   console.log('     (or all at once: pnpm -C tools/synth run-all)');
   console.log('  2. You: open http://localhost:3000 and connect Phantom set to DEVNET, sign.');
+  console.log('  3. If your Phantom devnet wallet is empty, fund it from ops_dev:');
+  console.log(`     solana transfer <PHANTOM_PUBKEY> 1 -k ${KEY_FILES.ops} -u devnet --allow-unfunded-recipient`);
 }
 
 // ---------------------------------------------------------------------------
@@ -567,7 +593,8 @@ async function main(): Promise<void> {
   await ensureStrategiesAndExecutor(conn, env, w, sj);
   writeStrategiesJson(sj);
   writeEnvFiles(env, w, rexMint);
-  printSummary(w, rexMint, sj);
+  const opsBalance = await getBalanceLamports(conn, w.ops.publicKey);
+  printSummary(w, rexMint, sj, opsBalance);
   process.exit(0);
 }
 

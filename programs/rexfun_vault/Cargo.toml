@@ -1,0 +1,24 @@
+[package]
+name = "rexfun_vault"
+version = "0.1.0"
+description = "Rex.fun non-custodial copy-trading vault program"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "rexfun_vault"
+
+[features]
+# `devnet` (on by default) is the ONLY thing that admits test_amm into the CPI
+# whitelist. Mainnet build = `--no-default-features` (provably excludes it, I8).
+default = ["devnet"]
+devnet = []
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+cpi = ["no-entrypoint"]
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+
+[dependencies]
+anchor-lang = { version = "1.1.2", features = ["init-if-needed"] }
+anchor-spl = "1.1.2"

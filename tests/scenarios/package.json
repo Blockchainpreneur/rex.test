@@ -1,0 +1,12 @@
+{
+  "name": "@rexfun/scenarios",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@rexfun/shared": "workspace:*",
+    "@solana/web3.js": "^1.95.8",
+    "@solana/spl-token": "^0.4.9",
+    "dotenv": "^16.4.5"
+  }
+}
