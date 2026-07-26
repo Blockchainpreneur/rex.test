@@ -1,4 +1,7 @@
-Milestone: M0 · Gate: red · Last green suites: none · Current task: scaffold + toolchain · Next: M1 program · Blockers: none
+Milestone: M1 (program written, compile PAUSED by user 2026-07-26) · Gate: red · Last green suites: api vitest 85/85 · web vitest 13/13 · web+shared+synth+scenarios tsc 0 · scenarios S4+S13 executed green · Current task: BUILD PAUSED — user said "pausa el build te dire cuando reanudarlo" · Next ON RESUME (serial, in order): (1) `anchor build` (incremental; was mid-compile) → (2) `cargo test -p invariants` (+ `--no-default-features` I8 flavor) → (3) `cargo build -p engine && cargo test -p engine` → (4) `pnpm -C apps/web exec next build` → (5) `pnpm boot` (devnet; ops_dev has 10 SOL; POOL_DEPTH_SOL=0.5) → (6) start leader+engine+api+web → (7) Playwright smoke as user + scenarios S1/S2/S6/S7 · Blockers: user build-pause only
+
+## Audit findings applied (2026-07-26, pre-resume)
+- convert_excess_to_rex + close_position: engine ix builders reconciled to the program's account orders (program side is constraint-validated; engine edited, rustfmt-parse clean, cargo check queued on resume).
 
 ## Toolchain deviations (documented, engineering-forced)
 - Anchor: PRD pins 0.30 / Rust ≥1.79. anchor-cli 0.30.1 does NOT compile under rustc 1.97 (E0282 in `time` crate). Using latest anchor-cli + matching anchor-lang. Behavior spec unchanged.
