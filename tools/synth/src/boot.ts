@@ -82,7 +82,8 @@ const STRATEGY_PLAN: StrategyPlan[] = [
   { sid: 3, name: 'Degen', riskBand: 2, positionFraction: 0.5, keyfile: KEY_FILES.strategy3 },
 ];
 
-/** 6 synth pools, base depths 0.5–2 SOL, scaled by POOL_DEPTH_SOL/2 (PRD §10.2.4). */
+/** 6 synth pools, base depths 0.5–2 SOL, scaled by POOL_DEPTH_SOL/2 (PRD §10.2.4),
+ *  each floored above MIN_POOL_SOL (see synthDepthLamports). */
 const SYNTH_BASE_DEPTHS_SOL = [0.5, 0.8, 1.0, 1.25, 1.6, 2.0];
 const SYNTH_SYMBOLS = ['SYN1', 'SYN2', 'SYN3', 'SYN4', 'SYN5', 'SYN6'];
 

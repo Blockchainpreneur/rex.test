@@ -24,6 +24,7 @@ futures-util = "0.3"
 solana-client = "4"
 solana-sdk = "4"
 solana-transaction-status = "4"
+solana-account-decoder = "4"
 spl-associated-token-account = "8"
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

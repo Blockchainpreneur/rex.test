@@ -13,3 +13,8 @@ Milestone: M0 · Gate: red · Last green suites: none · Current task: scaffold 
 - withdraw ix appends active-subscription PDAs as remaining accounts (A12 pro-rata shrink needs them on-chain).
 - Units: `*Sol` response fields are SOL floats; `allocBySid/deployedBySid/lossCarryBySid` are lamports integers; `totalBalanceLamports` lamports (INTERFACES §6 doesn't pin units — flagged).
 - `completed_trades.vault` / `subscriptions.vault` matched against BOTH owner and vault PDA (engine writer should standardize; API tolerates either).
+
+## tools/synth (written, not yet installed/run — orchestrator builds serially)
+- boot.ts (idempotent zero-input devnet bootstrap), leader.ts (buy 55 / sell 30 / trap 15 loop), run-all.ts (spawns leader+engine+api+web), lib.ts, anchorIx.ts (IDL-less Anchor ix builder), package.json, tsconfig. `pnpm install` + `pnpm -C tools/synth typecheck` pending on orchestrator.
+- ⚠ CONTRACT EXTENSION (mirrors the API one): admin-ix account orders (init_config, register_strategy, register_executor) are DEFINED in `tools/synth/src/lib.ts` (signer, PDAs, system_program) — the M1 program MUST adopt them or lib.ts changes in lockstep. Owner ix are NOT built by synth; the API's anchorIx.ts owns those orders.
+- Budget reality (ops_dev holds ~10 devnet SOL): defaults deviate from the INTERFACES §4 example — `POOL_DEPTH_SOL=0.5` (not 2), `STRATEGY_SOL=0.8`, new `OPS_BUFFER_SOL=1` keeps ≥1 SOL in ops for the human tester's Phantom (hard funding gate = actual needs, soft gate = buffer). Every synth pool depth is floored at 1.2×`MIN_POOL_SOL` so no seeded pool lands on the engine blocklist.
