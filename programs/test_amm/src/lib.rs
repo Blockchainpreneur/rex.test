@@ -96,7 +96,7 @@ pub mod test_amm {
         )?;
         token::transfer(
             CpiContext::new(
-                ctx.accounts.token_program.to_account_info(),
+                ctx.accounts.token_program.key(),
                 Transfer {
                     from: ctx.accounts.payer_ata.to_account_info(),
                     to: ctx.accounts.pool_ata.to_account_info(),
@@ -160,7 +160,7 @@ pub mod test_amm {
             let pool_bump = ctx.accounts.pool.bump;
             token::transfer(
                 CpiContext::new_with_signer(
-                    ctx.accounts.token_program.to_account_info(),
+                    ctx.accounts.token_program.key(),
                     Transfer {
                         from: ctx.accounts.pool_ata.to_account_info(),
                         to: ctx.accounts.user_ata.to_account_info(),
@@ -196,7 +196,7 @@ pub mod test_amm {
             // invoke_signed; signer privileges propagate through CPI).
             token::transfer(
                 CpiContext::new(
-                    ctx.accounts.token_program.to_account_info(),
+                    ctx.accounts.token_program.key(),
                     Transfer {
                         from: ctx.accounts.user_ata.to_account_info(),
                         to: ctx.accounts.pool_ata.to_account_info(),
@@ -242,7 +242,7 @@ pub mod test_amm {
         if token_amount > 0 {
             token::transfer(
                 CpiContext::new(
-                    ctx.accounts.token_program.to_account_info(),
+                    ctx.accounts.token_program.key(),
                     Transfer {
                         from: ctx.accounts.payer_ata.to_account_info(),
                         to: ctx.accounts.pool_ata.to_account_info(),
@@ -286,7 +286,7 @@ pub mod test_amm {
             let pool_bump = ctx.accounts.pool.bump;
             token::transfer(
                 CpiContext::new_with_signer(
-                    ctx.accounts.token_program.to_account_info(),
+                    ctx.accounts.token_program.key(),
                     Transfer {
                         from: ctx.accounts.pool_ata.to_account_info(),
                         to: ctx.accounts.payer_ata.to_account_info(),

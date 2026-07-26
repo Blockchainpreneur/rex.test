@@ -4,7 +4,7 @@
 //! TEST_AMM id (negative test in tests/invariants, cfg(not(devnet))).
 
 use anchor_lang::prelude::Pubkey;
-use anchor_lang::solana_program::pubkey;
+use anchor_lang::solana_program::pubkey::pubkey;
 
 pub const JUPITER_V6: Pubkey = pubkey!("JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4");
 pub const PUMP_FUN_CURVE: Pubkey = pubkey!("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");

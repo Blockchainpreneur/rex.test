@@ -12,7 +12,6 @@
 //! Admin instructions match tools/synth/src/lib.ts.
 
 use anchor_lang::prelude::*;
-use anchor_lang::solana_program::hash::hash;
 use anchor_lang::solana_program::instruction::{AccountMeta, Instruction};
 use anchor_lang::solana_program::program::{invoke, invoke_signed};
 use anchor_lang::solana_program::system_instruction;
@@ -76,12 +75,9 @@ fn map_fee_err(e: fee::FeeError) -> anchor_lang::error::Error {
     }
 }
 
-fn ix_discriminator(name: &str) -> [u8; 8] {
-    let h = hash(format!("global:{name}").as_bytes()).to_bytes();
-    let mut d = [0u8; 8];
-    d.copy_from_slice(&h[..8]);
-    d
-}
+/// sha256("global:swap")[0..8] — precomputed (anchor-lang 1.x re-exports no
+/// runtime hasher on-chain); asserted against sha2 in tests/invariants.
+const SWAP_IX_DISCRIMINATOR: [u8; 8] = [248, 198, 158, 145, 225, 117, 135, 200];
 
 /// Compose the devnet test_amm `swap` instruction ABI (INTERFACES §3):
 /// accounts: user(vault, s, w), mint, pool(w), pool_ata(w), user_ata(w),
@@ -101,7 +97,7 @@ fn test_amm_swap_ix(
     min_out: u64,
 ) -> Instruction {
     let mut data = Vec::with_capacity(8 + 1 + 8 + 8);
-    data.extend_from_slice(&ix_discriminator("swap"));
+    data.extend_from_slice(&SWAP_IX_DISCRIMINATOR);
     data.push(u8::from(sol_to_token));
     data.extend_from_slice(&amount_in.to_le_bytes());
     data.extend_from_slice(&min_out.to_le_bytes());
@@ -260,7 +256,7 @@ pub mod rexfun_vault {
     /// subscriptions passed as `remaining_accounts` are shrunk pro-rata with a
     /// floor at `deployed_i` (PRD A12).
     pub fn withdraw<'info>(
-        ctx: Context<'_, '_, 'info, 'info, Withdraw<'info>>,
+        ctx: Context<'info, Withdraw<'info>>,
         lamports: u64,
     ) -> Result<()> {
         require!(lamports > 0, RexError::InsufficientFunds);
@@ -455,7 +451,7 @@ pub mod rexfun_vault {
     // ── executor: copy engine ────────────────────────────────────────────────
 
     pub fn execute_copy<'info>(
-        ctx: Context<'_, '_, 'info, 'info, ExecuteCopy<'info>>,
+        ctx: Context<'info, ExecuteCopy<'info>>,
         args: CopyArgs,
     ) -> Result<()> {
         let config = &ctx.accounts.config;
