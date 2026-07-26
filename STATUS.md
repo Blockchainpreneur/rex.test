@@ -44,6 +44,31 @@ Milestone: M1 (program written, compile PAUSED by user 2026-07-26) · Gate: red 
 - Cargo.toml: added `solana-account-decoder = "4"`. Build/test pending on orchestrator
   (`cargo test -p engine`; unit tests included in fee/accounts/db/ix/route/blocklist).
 
+## programs + tests/invariants (written, NOT compiled — orchestrator builds serially)
+- `programs/rexfun_vault` (state/fee/whitelist/errors/lib) + `programs/test_amm` + `tests/invariants`
+  (vectors §1.2 lamport-exact · proptest I1–I4 100k cases · litesvm lifecycle + negative/red-team ·
+  I8 dual-flavor via `cargo test -p invariants` / `--no-default-features`). litesvm tests load
+  target/deploy/*.so ⇒ `anchor build` first.
+- Owner-ix account orders adopted VERBATIM from services/api/src/anchorIx.ts (incl. withdraw
+  remaining-accounts = active sub PDAs for A12 pro-rata shrink, consumed on-chain). execute_copy
+  per INTERFACES §2. Admin ixs per tools/synth/src/lib.ts. NO conflicts found between anchorIx.ts
+  and INTERFACES.md (anchorIx only extends unpinned orders).
+- ⚠ ENGINEERING DEVIATION (spec-forced): INTERFACES §3 "SOL legs = system transfers user↔pool"
+  is impossible when user = vault PDA (system transfer from a data-carrying account is illegal).
+  Buy legs are PREPAID: rexfun_vault moves lamports vault→pool pre-CPI (devnet/test_amm only,
+  pool = remaining_accounts[2], ownership-checked); test_amm verifies prepaid amount when user
+  is not system-owned. Sell legs unchanged (pool pays via direct arithmetic).
+- ⚠ CONTRACT EXTENSION: `convert_excess_to_rex` account order is DEFINED in the program
+  (executor, config, vault, rex_mint, vault_rex_ata init_if_needed, pool, pool_ata, amm_program,
+  token, ata, system) — engine M2 must compose exactly this.
+- `owner_swap_rex_to_sol`/`convert_excess_to_rex` compose the test_amm swap ABI directly;
+  non-test_amm venues return RouteUnimplemented until M6 (PRD §11.3 devnet quarantine).
+- §3.3.7 mint-blocklist is engine-side only (no blocklist account exists in INTERFACES §1);
+  Strategy.current_aum not updated at subscribe (anchorIx pins strategy read-only) — admin/engine
+  maintain it via set_strategy.
+- Version pins in tests/invariants/Cargo.toml (litesvm/spl-token/solana-sdk) are best-effort;
+  orchestrator adjusts to the installed toolchain at first build.
+
 ## services/api (written, not yet installed/run — orchestrator builds serially)
 - Full Fastify service per INTERFACES §6 + tests (s9/prepare/referrals). `pnpm install` + `pnpm -C services/api test` pending on orchestrator.
 - ⚠ CONTRACT EXTENSION: INTERFACES §2 pins account order only for `execute_copy`. Owner-ix account orders (init_vault, deposit, withdraw, subscribe, set_allocation, unsubscribe, claim_referral, owner_swap_rex_to_sol) are DEFINED in `services/api/src/anchorIx.ts` — the M1 program MUST adopt these orders or anchorIx.ts must change in lockstep.

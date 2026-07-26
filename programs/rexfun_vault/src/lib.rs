@@ -907,16 +907,17 @@ fn accrue_referral<'info>(
             claimed: 0,
         };
         let mut data = referral_info.try_borrow_mut_data()?;
+        let mut cursor: &mut [u8] = &mut data[..];
         // try_serialize writes discriminator + fields.
-        fresh.try_serialize(&mut data.as_mut())?;
+        fresh.try_serialize(&mut cursor)?;
     }
 
     // Deserialize (discriminator-checked), mutate, write back.
     require!(referral_info.owner == &crate::ID, RexError::BadReferralAccount);
     let mut state: Referral = {
         let data = referral_info.try_borrow_data()?;
-        Referral::try_deserialize(&mut data.as_ref())
-            .map_err(|_| RexError::BadReferralAccount)?
+        let mut cursor: &[u8] = &data[..];
+        Referral::try_deserialize(&mut cursor).map_err(|_| RexError::BadReferralAccount)?
     };
     require!(state.referrer == *referrer, RexError::BadReferralAccount);
     state.accrued = state.accrued.checked_add(amount).ok_or(RexError::Overflow)?;
@@ -926,7 +927,8 @@ fn accrue_referral<'info>(
         .ok_or(RexError::Overflow)?;
     {
         let mut data = referral_info.try_borrow_mut_data()?;
-        state.try_serialize(&mut data.as_mut())?;
+        let mut cursor: &mut [u8] = &mut data[..];
+        state.try_serialize(&mut cursor)?;
     }
     // Claimable lamports live on the PDA itself (I5 path 3).
     move_lamports(vault_info, referral_info, amount)?;
