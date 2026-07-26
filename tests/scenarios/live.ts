@@ -7,7 +7,7 @@ import {
   Connection, Keypair, PublicKey, SystemProgram, Transaction,
   sendAndConfirmTransaction, LAMPORTS_PER_SOL,
 } from '@solana/web3.js';
-import { vaultPda, referralPda } from '@rexfun/shared';
+import { vaultPda, referralPda, subscriptionPda } from '@rexfun/shared';
 
 const API = process.env.API_URL ?? 'http://localhost:4100';
 const assert = (c: unknown, m: string) => { if (!c) throw new Error(m); };
@@ -77,12 +77,15 @@ const vaultLamports = async (c: Ctx, owner: PublicKey) =>
  *  2. top the vault's FREE balance up to `targetFree`, funding the wallet
  *     from ops only for the shortfall. */
 async function ensureFreshVault(c: Ctx, user: Keypair, sid: number, targetFree: number) {
-  try {
+  // Reset only when an ACTIVE on-chain subscription exists (Subscription layout:
+  // disc 8 + vault 32 + sid 2 + alloc 8 + deployed 8 + loss_carry 8 → active @66).
+  // A blanket try/catch here would swallow real transient send failures and let
+  // a live sub leak into the run with a misleading downstream error.
+  const subInfo = await c.conn.getAccountInfo(subscriptionPda(vaultPda(user.publicKey), sid), 'confirmed');
+  if (subInfo !== null && subInfo.data[66] === 1) {
     const unsub = await prepare('unsubscribe', user.publicKey, { sid });
     await signAndSend(c, user, unsub.txBase64);
     await sleep(8000); // engine bulk-exit returns deployed → free
-  } catch {
-    /* no vault or no active sub — nothing to reset */
   }
   const v = await (await fetch(`${API}/vault/${user.publicKey.toBase58()}`)).json();
   const free = v.exists ? Math.round(Number(v.freeSol) * LAMPORTS_PER_SOL) : 0;

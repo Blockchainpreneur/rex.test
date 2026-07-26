@@ -199,7 +199,10 @@ async function doTrap(conn: Connection, l: LeaderCtx, mints: MintCtx[]): Promise
       const heldMint = await firstHeld(conn, l, mints);
       if (heldMint === null) return doTrap4Fallback(conn, l);
       const { m } = heldMint;
-      const solAmt = 10_000_000n; // 0.01 SOL
+      // 0.002 SOL: test_amm remove_liquidity currently fails the runtime
+      // lamport-sum check (devnet program bug, redeploy deferred), so the add
+      // leg is a one-way donation to the pool — keep it tiny.
+      const solAmt = 2_000_000n;
       const tokAmt = proportionalTokens(solAmt);
       if (heldMint.qty < tokAmt) return doTrap4Fallback(conn, l);
       const sigAdd = await sendTx(conn, [addLiquidityIx(l.kp.publicKey, m.mint, solAmt, tokAmt)], l.kp, [], `trap-lp-add(${l.name})`);

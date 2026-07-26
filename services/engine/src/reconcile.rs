@@ -126,6 +126,21 @@ impl Reconciler {
         let pda_owner: HashMap<Pubkey, Pubkey> =
             vaults.iter().map(|(pda, _, v)| (*pda, v.owner)).collect();
         for (_pda, sub) in self.chain.all_subscriptions().await? {
+            // This pass already holds every subscription — refresh the mirror
+            // here too, so a fresh subscribe becomes copy-eligible in ≤5 s
+            // instead of waiting for the 60 s §5 divergence sweep (whose
+            // cadence is unchanged; it remains the deep reconciler).
+            if let Some(owner) = pda_owner.get(&sub.vault) {
+                self.db.upsert_subscription(
+                    &owner.to_string(),
+                    sub.sid,
+                    sub.allocation,
+                    sub.deployed,
+                    sub.loss_carry,
+                    sub.active,
+                    sub.exit_requested,
+                )?;
+            }
             // ONLY exit_requested triggers the bulk exit (A4). A merely
             // inactive/toggled-off subscription pauses buys; exits keep
             // mirroring through normal sell fan-out (A5).

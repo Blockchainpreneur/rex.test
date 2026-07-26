@@ -3,7 +3,7 @@
 // Full end-to-end (real API + program) runs on the devnet boot stack via the
 // S1–S14 scenario matrix (§10.6); these specs pin the M5 UI behaviors.
 
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 export const API = 'http://localhost:4100';
 
@@ -133,7 +133,14 @@ export async function connectBurner(page: Page) {
   try {
     await connect.waitFor({ state: 'visible', timeout: 8_000 });
   } catch {
-    return; // autoConnect already landed
+    // No connect button after 8 s: either autoConnect already landed (fine)
+    // or the button regressed (must fail). Confirm the connected state
+    // positively instead of assuming.
+    await expect(connect).toHaveCount(0);
+    await expect(
+      page.getByTestId('total-balance').or(page.getByTestId('onboarding')).first(),
+    ).toBeVisible({ timeout: 2_000 });
+    return;
   }
   await connect.click();
   await page.getByRole('button', { name: /Burner Wallet/i }).click();
