@@ -25,10 +25,16 @@ devnet = ["rexfun_vault/devnet"]
 [dependencies]
 rexfun_vault = { path = "../../programs/rexfun_vault", default-features = false, features = ["no-entrypoint"] }
 litesvm = "0.6"
-solana-sdk = "4"
+# litesvm 0.6.1 is built on the solana 2.2 crate family — the harness pins to
+# the same major so Pubkey/Instruction types unify (whitelist_i8 crosses the
+# anchor boundary via to_bytes()).
+solana-sdk = "2.2"
 spl-token = "7"
-spl-associated-token-account = "8"
+spl-associated-token-account = "6"
 sha2 = "0.10"
+# solana-secp256r1-program (via litesvm) links OpenSSL; no system OpenSSL on
+# this Mac — build it vendored.
+openssl = { version = "0.10", features = ["vendored"] }
 
 [dev-dependencies]
 proptest = "1"
