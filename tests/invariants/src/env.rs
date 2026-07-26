@@ -78,14 +78,14 @@ impl Env {
             .expect("init_pool");
     }
 
-    /// Send ixs; fee payer = ops unless `signers` non-empty (then signers[0]).
-    pub fn send(&mut self, ixs: &[Instruction], signers: &[&Keypair]) -> TxResult {
+    /// Send ixs signed by ops (admin/funder). For other signers use the free
+    /// fn `send_tx(&mut env.svm, ixs, signers)` — field-level split borrows
+    /// let you pass `&env.referrer` etc. alongside `&mut env.svm`.
+    pub fn send(&mut self, ixs: &[Instruction], extra_signers: &[&Keypair]) -> TxResult {
+        let mut all: Vec<&Keypair> = vec![&self.ops];
+        all.extend_from_slice(extra_signers);
         self.svm.expire_blockhash();
-        let (payer, all): (Pubkey, Vec<&Keypair>) = if signers.is_empty() {
-            (self.ops.pubkey(), vec![&self.ops])
-        } else {
-            (signers[0].pubkey(), signers.to_vec())
-        };
+        let payer = all[0].pubkey();
         let tx = Transaction::new_signed_with_payer(ixs, Some(&payer), &all, self.svm.latest_blockhash());
         self.svm.send_transaction(tx).map_err(Box::new)
     }
@@ -143,6 +143,97 @@ impl Default for Env {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Free-standing sender: lets callers split-borrow Env fields
+/// (`send_tx(&mut env.svm, &ixs, &[&env.referrer])`).
+pub fn send_tx(svm: &mut LiteSVM, ixs: &[Instruction], signers: &[&Keypair]) -> TxResult {
+    assert!(!signers.is_empty(), "send_tx needs at least one signer (fee payer)");
+    svm.expire_blockhash();
+    let payer = signers[0].pubkey();
+    let tx = Transaction::new_signed_with_payer(ixs, Some(&payer), signers, svm.latest_blockhash());
+    svm.send_transaction(tx).map_err(Box::new)
+}
+
+// ── copy-trade helpers (engine-in-miniature: derive args from chain state) ───
+
+/// Executor buy via execute_copy on the SYN1 pool. min_out = exact AMM quote,
+/// fees = 0 (buys never fee).
+pub fn copy_buy(env: &mut Env, owner: &Pubkey, sid: u16, lamports: u64) -> TxResult {
+    let mint = env.mint;
+    let pool = env.pool_state(&mint);
+    let out = crate::amm_out(pool.token_reserve, lamports, pool.sol_reserve);
+    let ixn = ix::execute_copy(
+        &env.executor.pubkey(),
+        owner,
+        &env.collector.pubkey(),
+        None,
+        &mint,
+        &ix::CopyArgs {
+            sid,
+            side: 0,
+            amount_in: lamports,
+            min_out: out,
+            expected_collector_fee: 0,
+            expected_referrer_fee: 0,
+            cpi_data: ix::swap_cpi_data(true, lamports, out),
+        },
+    );
+    let (svm, executor) = (&mut env.svm, &env.executor);
+    send_tx(svm, &[ixn], &[executor])
+}
+
+/// Expected outcome of selling `qty` right now, per the pure fee module.
+pub fn expected_sell(env: &Env, owner: &Pubkey, sid: u16, qty: u64) -> rexfun_vault::fee::SellOutcome {
+    let mint = env.mint;
+    let pool = env.pool_state(&mint);
+    let pos = env.position_state(owner, sid, &mint);
+    let sub = env.sub_state(owner, sid);
+    let vault = env.vault_state(owner);
+    let gross = crate::amm_out(pool.sol_reserve, qty, pool.token_reserve);
+    rexfun_vault::fee::apply_sell(
+        rexfun_vault::fee::PositionState { qty: pos.qty, wac: pos.wac },
+        qty,
+        gross,
+        sub.loss_carry,
+        vault.referrer.is_some(),
+    )
+    .expect("fee math")
+}
+
+/// Executor sell via execute_copy with on-chain-derived expected fees.
+/// `fee_delta` lets negative tests submit deliberately wrong fee args.
+pub fn copy_sell(
+    env: &mut Env,
+    owner: &Pubkey,
+    sid: u16,
+    qty: u64,
+    fee_delta: i64,
+) -> (TxResult, rexfun_vault::fee::SellOutcome) {
+    let mint = env.mint;
+    let out = expected_sell(env, owner, sid, qty);
+    let vault = env.vault_state(owner);
+    let referral = vault.referrer.map(|r| pda::referral(&r));
+    let gross = (out.user_credit + out.to_collector + out.to_referrer) as u64;
+    let expected_collector = (out.to_collector as i64 + fee_delta).max(0) as u64;
+    let ixn = ix::execute_copy(
+        &env.executor.pubkey(),
+        owner,
+        &env.collector.pubkey(),
+        referral.as_ref(),
+        &mint,
+        &ix::CopyArgs {
+            sid,
+            side: 1,
+            amount_in: qty,
+            min_out: gross,
+            expected_collector_fee: expected_collector,
+            expected_referrer_fee: out.to_referrer,
+            cpi_data: ix::swap_cpi_data(false, qty, gross),
+        },
+    );
+    let (svm, executor) = (&mut env.svm, &env.executor);
+    (send_tx(svm, &[ixn], &[executor]), out)
 }
 
 /// Assert a failed tx surfaced the given Anchor error name in its logs.

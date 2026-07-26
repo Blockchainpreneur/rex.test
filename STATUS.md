@@ -14,6 +14,33 @@ Milestone: M0 · Gate: red · Last green suites: none · Current task: scaffold 
 - e2e specs run UI-level against `pnpm dev` + route mocks; full-flow (signatures landing) is the S1–S14 devnet matrix. UnsafeBurner adapter enabled devnet-only for Playwright connects.
 - Pending orchestrator: `pnpm install`, `pnpm -C apps/web test`, `next build`, pixel pass vs FullSizeRender.jpeg (image still absent).
 
+## services/engine (written, NOT compiled — orchestrator builds serially, per §9 discipline)
+- Full Rust/tokio daemon per PRD §4/§5: `types/config/fee/accounts/rpc` (foundation) +
+  `db` (sqlite writer, INTERFACES §5 schema) · `ix` (execute_copy per frozen §2 order;
+  test_amm swap cpi_data+metas per §3) · `chain` (GPA snapshots, pool/equity caches) ·
+  `blocklist` (§9: T22 hook/fee/delegate TLV scan, freeze auth, MIN_POOL_SOL floor, 30s age) ·
+  `detect` (logsSubscribe per leader + HashSet+sqlite dedup; yellowstone = mainnet-feature stub) ·
+  `extract` (§4.2 balance-diff only, all traps) · `fanout` (§4.3 sizing/impact-scale/sha256
+  fairness) · `route` (§4.4 same-pool quote, chase guard, expected-fee derivation, CU sim×1.2,
+  p75 priority fee; Jupiter = mainnet stub) · `send` (§4.5/4.6 skipPreflight+rebroadcast 200ms,
+  3-slot → rebuild CU×2 → 5-slot MISSED; blockhash cache 400ms; staked sender = mainnet stub) ·
+  `exec` (biased-select sell preemption; settle from tx meta deltas; honeypot probe → TRAPPED
+  retry 5s×10min; completed_trades at close ONLY, derived from the fills cycle) ·
+  `converter` (§2.4/§4.7, 30s pass ⇒ ≤60s SLO, free-balance-only) · `reconcile` (§5 60s
+  divergence sweep + deposit/withdraw residual detection + orphan-ATA repair + referral asserts +
+  A5 resume sweep; 5s exit watcher for A4 ≤5s bulk exits) · `signal` (§4.9 interface stub) · `main`.
+- CONTRACT DECISIONS applied (coordinator 2026-07-26): every `vault` column in fills/
+  completed_trades/subscriptions/positions_mirror/rex_conversions = vault OWNER base58 (not PDA);
+  `completed_trades.matched_ms` = measured latency of the EXIT fill.
+- ⚠ CONTRACT EXTENSIONS (M1 program must adopt, or engine changes in lockstep — same class as
+  the api anchorIx.ts note below): account orders for `convert_excess_to_rex`
+  (config, vault, executor(s), rex_mint, vault_rex_ata, amm, token, ata, system + swap remaining)
+  and `close_position` (vault, subscription, position, executor(s)) — defined in
+  `services/engine/src/ix.rs`. `referral` Option account = program id when None.
+  DB gains one engine-PRIVATE table `engine_kv` (crash-safe cursors; server-only, never exposed).
+- Cargo.toml: added `solana-account-decoder = "4"`. Build/test pending on orchestrator
+  (`cargo test -p engine`; unit tests included in fee/accounts/db/ix/route/blocklist).
+
 ## services/api (written, not yet installed/run — orchestrator builds serially)
 - Full Fastify service per INTERFACES §6 + tests (s9/prepare/referrals). `pnpm install` + `pnpm -C services/api test` pending on orchestrator.
 - ⚠ CONTRACT EXTENSION: INTERFACES §2 pins account order only for `execute_copy`. Owner-ix account orders (init_vault, deposit, withdraw, subscribe, set_allocation, unsubscribe, claim_referral, owner_swap_rex_to_sol) are DEFINED in `services/api/src/anchorIx.ts` — the M1 program MUST adopt these orders or anchorIx.ts must change in lockstep.

@@ -197,6 +197,14 @@ pub fn unsubscribe(owner: &Pubkey, sid: u16) -> Instruction {
     }
 }
 
+pub fn pause_vault(owner: &Pubkey, paused: bool) -> Instruction {
+    Instruction {
+        program_id: rexfun_id(),
+        accounts: vec![r(*owner, true), w(pda::vault(owner), false)],
+        data: Data::new("pause_vault").boolean(paused).done(),
+    }
+}
+
 pub fn claim_referral(referrer: &Pubkey) -> Instruction {
     Instruction {
         program_id: rexfun_id(),
