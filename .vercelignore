@@ -1,0 +1,10 @@
+.keys
+.env.local
+.env*
+data
+target
+test-ledger
+*.log
+tests
+services/engine
+docs

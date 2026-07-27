@@ -18,7 +18,9 @@ async function main(): Promise<void> {
   const app = Fastify({ logger: true });
 
   await app.register(cors, {
-    origin: ['http://localhost:3000'],
+    // comma-separated allowlist; deployed web origins (e.g. https://rex.fun)
+    // are added via WEB_ORIGINS without touching code.
+    origin: (process.env.WEB_ORIGINS ?? 'http://localhost:3000').split(','),
     methods: ['GET', 'POST'],
   });
   await app.register(websocket);
