@@ -11,3 +11,5 @@ dist/
 test-ledger/
 *.log
 .DS_Store
+.vercel
+apps/web/tsconfig.tsbuildinfo
