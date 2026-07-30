@@ -1,3 +1,9 @@
+## Deploy (2026-07-30 — topología actual)
+- **https://rex.fun** (+www) → landing ORIGINAL de Rex (deployment `rex-income-3d0f8ghfv`, alias directo; el plan free no permite rollback profundo, se usó `vercel alias set`). La app NO está en el dominio.
+- **https://rexfun-app.vercel.app** → la app de autotrading COMPLETA (proyecto Vercel `rexfun-app`, rootDirectory=apps/web), en dominio vercel hasta que el user la apruebe. Env NEXT_PUBLIC_{API,WS}_URL → túnel cloudflared (relanzado con `--no-autoupdate`: el auto-update de cloudflared mató el túnel anterior el 28-jul). API local CORS: WEB_ORIGINS incluye https://rexfun-app.vercel.app.
+- Si el túnel cae: relanzar `cloudflared tunnel --no-autoupdate --url http://localhost:4100`, actualizar las 2 env en rexfun-app y `vercel deploy --prod` (repo linkeado a rexfun-app).
+- Para promover la app a rex.fun tras aprobación: `vercel alias set <deployment-de-rexfun-app> rex.fun`.
+
 Milestone: M1 GATE GREEN E2E (2026-07-26). Full devnet stack LIVE + **scenario matrix 8/8** (S1 S2 S4 S6 S7 S9 S10 S13) + Playwright 16/16 + invariants 23/23+I8 + engine 11/11 + api vitest 85/85 + web vitest 13/13. anchor build GREEN (anchor-lang 1.1.2 port: CpiContext takes program_id Pubkey, pubkey! at solana_program::pubkey::pubkey, SWAP_IX_DISCRIMINATOR precomputed, Context<'info,T> single lifetime). Stack: engine (target/debug/engine), api :4100, web :3000, leader loop (`LEADER_ONLY=Breakout`). Manual Phantom test: fund from ops (`solana transfer <PHANTOM> 0.55 -k .keys/ops_dev.json -u devnet --allow-unfunded-recipient`), then http://localhost:3000 → deposit ≥0.5 → subscribe Breakout (alloc ≥0.45) → copies land ≤40 s.
 
 ## Deploy rex.fun (2026-07-27; landing-only desde 2026-07-30)
