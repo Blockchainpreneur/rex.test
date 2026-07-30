@@ -179,7 +179,9 @@ export default function AppShell() {
   );
 
   /* ── gates ─────────────────────────────────────────────────────────────── */
-  if (!owner) return <Landing />;
+  // Landing-only mode (marketing domain): the app is unreachable regardless
+  // of any wallet state.
+  if (process.env.NEXT_PUBLIC_LANDING_ONLY === '1' || !owner) return <Landing />;
 
   const v = vault.data;
   if (!v) {

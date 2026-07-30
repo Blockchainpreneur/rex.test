@@ -24,6 +24,10 @@ const ROWS: { lead: string; body: string }[] = [
   },
 ];
 
+// NEXT_PUBLIC_LANDING_ONLY=1 (deployed marketing domain) hides every entry
+// into the app: landing rows only, no wallet connect.
+const LANDING_ONLY = process.env.NEXT_PUBLIC_LANDING_ONLY === '1';
+
 export default function Landing() {
   const { setVisible } = useWalletModal();
 
@@ -52,9 +56,15 @@ export default function Landing() {
       </section>
 
       <div className="mt-auto pb-6 pt-10">
-        <button type="button" className="btn" onClick={() => setVisible(true)} data-testid="connect">
-          Connect wallet
-        </button>
+        {LANDING_ONLY ? (
+          <p className="t-card text-center" data-testid="coming-soon">
+            Launching soon
+          </p>
+        ) : (
+          <button type="button" className="btn" onClick={() => setVisible(true)} data-testid="connect">
+            Connect wallet
+          </button>
+        )}
         <p className="t-label mt-4 text-center">On-chain by Solana</p>
       </div>
     </main>
