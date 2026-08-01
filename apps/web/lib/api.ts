@@ -12,6 +12,49 @@ import type {
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4100';
 
+/* ── runtime beacon — self-healing API endpoint resolution ─────────────────
+   The devnet API is reachable through an ephemeral tunnel; when it rotates,
+   the ops watchdog publishes the fresh URL to this gist. Clients re-resolve
+   at load and on any request failure, so a tunnel death heals in <60s
+   without a redeploy. Skipped on localhost (dev + e2e run against mocks). */
+const BEACON_URL =
+  'https://gist.githubusercontent.com/Blockchainpreneur/4c4c3bd72135e51918429ba0e41eb715/raw/rex-beacon.json';
+
+let apiBase = API_URL;
+let wsBase: string | null = process.env.NEXT_PUBLIC_WS_URL ?? null;
+let beaconAt = 0;
+
+const isLocalHost = (): boolean =>
+  typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname);
+
+async function resolveBeacon(force = false): Promise<void> {
+  if (typeof window === 'undefined' || isLocalHost()) return;
+  const now = Date.now();
+  if (!force && now - beaconAt < 55_000) return;
+  beaconAt = now;
+  try {
+    // minute-bucketed query param busts the raw CDN cache
+    const res = await fetch(`${BEACON_URL}?t=${Math.floor(now / 60_000)}`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(6_000),
+    });
+    if (!res.ok) return;
+    const j = (await res.json()) as { api?: string; ws?: string };
+    if (typeof j.api === 'string' && j.api.startsWith('https://')) {
+      apiBase = j.api;
+      wsBase = typeof j.ws === 'string' ? j.ws : null;
+    }
+  } catch {
+    // beacon unreachable — keep the current base
+  }
+}
+if (typeof window !== 'undefined') void resolveBeacon(true);
+
+/** Live WS endpoint — follows the beacon when it rotates. */
+export function currentWsUrl(): string {
+  return wsBase ?? apiBase.replace(/^http/, 'ws');
+}
+
 export interface ActivityPage {
   items: TradePublic[];
   nextCursor: string | null;
@@ -23,15 +66,29 @@ export interface PreparedTx {
   lastValidBlockHeight: number;
 }
 
-async function get<T>(path: string): Promise<T> {
+async function getOnce<T>(path: string): Promise<T> {
   // fail fast when the API edge is unreachable — the UI degrades to an
   // offline state instead of shimmering forever
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await fetch(`${apiBase}${path}`, {
     cache: 'no-store',
     signal: AbortSignal.timeout(8_000),
   });
   if (!res.ok) throw new Error(`GET ${path} → ${res.status}`);
   return res.json() as Promise<T>;
+}
+
+async function get<T>(path: string): Promise<T> {
+  try {
+    return await getOnce<T>(path);
+  } catch (e) {
+    // endpoint may have rotated — re-resolve the beacon and retry once
+    await resolveBeacon(true);
+    try {
+      return await getOnce<T>(path);
+    } catch {
+      throw e;
+    }
+  }
 }
 
 export const getStrategies = () => get<StrategyPublic[]>('/strategies');
@@ -45,7 +102,7 @@ export async function prepareTx(
   owner: string,
   params: Record<string, unknown>,
 ): Promise<PreparedTx> {
-  const res = await fetch(`${API_URL}/tx/prepare`, {
+  const res = await fetch(`${apiBase}/tx/prepare`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ kind, owner, params }),
@@ -58,7 +115,7 @@ export async function prepareTx(
  *  Server is authoritative: existing wallets never re-bind; errors are non-fatal. */
 export async function bindReferral(wallet: string, code: string): Promise<void> {
   try {
-    await fetch(`${API_URL}/referrals/bind`, {
+    await fetch(`${apiBase}/referrals/bind`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ wallet, code }),

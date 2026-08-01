@@ -5,8 +5,7 @@
 
 import { useEffect, useRef } from 'react';
 import type { StreamMsg } from '@rexfun/shared';
-
-const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? 'ws://localhost:4100';
+import { currentWsUrl } from './api';
 
 export function useStream(owner: string | null, onMsg: (msg: StreamMsg) => void): void {
   const onMsgRef = useRef(onMsg);
@@ -22,7 +21,8 @@ export function useStream(owner: string | null, onMsg: (msg: StreamMsg) => void)
     const connect = () => {
       if (closed) return;
       try {
-        ws = new WebSocket(`${WS_URL}/stream/${owner}`);
+        // resolved per attempt so reconnects follow a rotated endpoint
+        ws = new WebSocket(`${currentWsUrl()}/stream/${owner}`);
       } catch {
         schedule();
         return;
