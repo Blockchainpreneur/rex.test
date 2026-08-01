@@ -32,7 +32,7 @@ export default function Landing() {
   const { setVisible } = useWalletModal();
 
   return (
-    <main className="app-frame flex min-h-dvh flex-col pt-6">
+    <main className="app-frame stagger flex min-h-dvh flex-col pt-6">
       <header className="flex items-center justify-between py-2">
         <span className="t-card">Rex.fun</span>
       </header>

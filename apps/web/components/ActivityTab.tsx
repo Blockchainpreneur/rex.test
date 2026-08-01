@@ -72,7 +72,7 @@ export default function ActivityTab({
   onShare: (t: TradePublic) => void;
 }) {
   return (
-    <div className="flex flex-col pb-6" style={{ gap: 'var(--gap)' }}>
+    <div className="stagger flex flex-col pb-6" style={{ gap: 'var(--gap)' }}>
       <header className="flex items-center justify-between py-2">
         <h1 className="t-section">Activity</h1>
       </header>

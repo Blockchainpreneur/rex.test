@@ -47,7 +47,7 @@ export default function WalletTab({
   };
 
   return (
-    <div className="flex flex-col pb-6" style={{ gap: 'var(--gap)' }}>
+    <div className="stagger flex flex-col pb-6" style={{ gap: 'var(--gap)' }}>
       <header className="flex items-center justify-between py-2">
         <h1 className="t-section">Wallet</h1>
       </header>

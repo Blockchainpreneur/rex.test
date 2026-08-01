@@ -62,7 +62,7 @@ export default function Home({
   };
 
   return (
-    <div className="flex flex-col" style={{ gap: 'var(--gap)' }}>
+    <div className="stagger flex flex-col" style={{ gap: 'var(--gap)' }}>
       {/* header */}
       <header className="flex items-center justify-between py-2">
         <span className="t-card">Rex.fun</span>
