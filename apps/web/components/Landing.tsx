@@ -48,16 +48,25 @@ export default function Landing() {
         <span className="pill">Devnet</span>
       </header>
 
-      <section className="hero mt-8">
+      <section className="hero mt-6">
         <div className="hero-halo" aria-hidden="true" />
-        <RexMark size={56} />
-        <div>
-          <p className="hero-kicker mb-3">Quant agentic trading</p>
-          <h1 className="hero-h1">
-            Smart wallet.
-            <br />
-            <span style={{ color: 'var(--accent)' }}>Smarter trading.</span>
-          </h1>
+        <h1 className="hero-h1">
+          Smart wallet.
+          <br />
+          <span style={{ color: 'var(--accent)' }}>Smarter trading.</span>
+        </h1>
+        {/* the product as a physical object */}
+        <div className="vault-card mt-2">
+          <div className="flex items-start justify-between">
+            <RexMark size={32} />
+            <span className="vault-kicker">Quant agentic trading</span>
+          </div>
+          <div className="flex items-end justify-between">
+            <span className="vault-kicker" style={{ fontSize: 12, letterSpacing: '0.14em', opacity: 0.8 }}>
+              REX QUANT
+            </span>
+            <span className="vault-kicker">Solana</span>
+          </div>
         </div>
       </section>
 

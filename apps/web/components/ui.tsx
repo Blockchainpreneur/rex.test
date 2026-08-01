@@ -176,6 +176,105 @@ export function AreaChart({
   );
 }
 
+/* ── Ring — Apple-Card-style dial: gradient arc, big centered figure ───── */
+export function Ring({
+  value,
+  size = 110,
+  figure,
+  label,
+}: {
+  value: number; // 0–100
+  size?: number;
+  figure: string;
+  label: string;
+}) {
+  const gid = useId();
+  const sw = 10;
+  const r = (size - sw) / 2;
+  const c = 2 * Math.PI * r;
+  const clamped = Math.max(0, Math.min(100, value));
+  return (
+    <div style={{ position: 'relative', width: size, height: size }} aria-hidden="true">
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ transform: 'rotate(-90deg)' }}>
+        <defs>
+          <linearGradient id={`${gid}-arc`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="var(--positive)" stopOpacity="0.55" />
+            <stop offset="100%" stopColor="var(--positive)" />
+          </linearGradient>
+        </defs>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--surface-2)" strokeWidth={sw} />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={`url(#${gid}-arc)`}
+          strokeWidth={sw}
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - clamped / 100)}
+          className="ring-draw"
+          style={{ filter: 'drop-shadow(0 0 6px color-mix(in srgb, var(--positive) 45%, transparent))' }}
+        />
+      </svg>
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 2,
+        }}
+      >
+        <span className="stat-num" style={{ fontSize: 22 }}>{figure}</span>
+        <span className="stat-label" style={{ fontSize: 9 }}>{label}</span>
+      </div>
+    </div>
+  );
+}
+
+/* ── BarChart — Apple-Card weekly bars: rounded, signed green/red ──────── */
+export function BarChart({
+  values,
+  labels,
+  height = 84,
+}: {
+  values: number[];
+  labels: string[];
+  height?: number;
+}) {
+  const max = Math.max(...values.map((v) => Math.abs(v)), 1e-9);
+  return (
+    <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height }} aria-hidden="true">
+      {values.map((v, i) => {
+        const h = Math.max(4, (Math.abs(v) / max) * (height - 22));
+        return (
+          <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+            <div
+              className="bar-grow"
+              style={{
+                width: '100%',
+                maxWidth: 22,
+                height: h,
+                borderRadius: 6,
+                background:
+                  v === 0
+                    ? 'var(--surface-2)'
+                    : v > 0
+                      ? 'linear-gradient(180deg, var(--positive), color-mix(in srgb, var(--positive) 55%, transparent))'
+                      : 'linear-gradient(180deg, var(--negative), color-mix(in srgb, var(--negative) 55%, transparent))',
+              }}
+            />
+            <span className="stat-label" style={{ fontSize: 9 }}>{labels[i]}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /* ── Skeletons, not spinners ───────────────────────────────────────────── */
 export function Skeleton({ className }: { className?: string }) {
   return <div aria-hidden="true" className={`skeleton ${className ?? ''}`} />;
