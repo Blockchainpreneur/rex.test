@@ -107,6 +107,7 @@ export function AreaChart({
   height = 110,
   pnl = true,
   up,
+  variant,
 }: {
   data: number[];
   userData?: number[];
@@ -115,6 +116,8 @@ export function AreaChart({
   pnl?: boolean;
   /** override trend color so it always matches the stated figure */
   up?: boolean;
+  /** 'spectral' = multicolor gradient stroke (hero spark) · 'mono' = neutral white line (asset tiles) */
+  variant?: 'spectral' | 'mono';
 }) {
   const gid = useId();
   const pad = 4;
@@ -132,7 +135,11 @@ export function AreaChart({
 
   const pts = toPts(series);
   const trendUp = up ?? series[series.length - 1] >= series[0];
-  const stroke = pnl ? (trendUp ? 'var(--positive)' : 'var(--negative)') : 'var(--text-2)';
+  const solid =
+    variant === 'mono' ? 'var(--text-1)' : pnl ? (trendUp ? 'var(--positive)' : 'var(--negative)') : 'var(--text-2)';
+  const stroke = variant === 'spectral' ? `url(#${gid}-stroke)` : solid;
+  const fillTop = variant === 'spectral' ? '#A855F7' : solid;
+  const dot = variant === 'spectral' ? '#4F7DFF' : solid;
   const line = smoothPath(pts);
   const area = `${line} L ${pts[pts.length - 1].x.toFixed(2)} ${height} L ${pts[0].x.toFixed(2)} ${height} Z`;
   const last = pts[pts.length - 1];
@@ -147,21 +154,29 @@ export function AreaChart({
     >
       <defs>
         <linearGradient id={`${gid}-fill`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={stroke} stopOpacity="0.30" />
-          <stop offset="100%" stopColor={stroke} stopOpacity="0" />
+          <stop offset="0%" stopColor={fillTop} stopOpacity={variant === 'mono' ? 0.14 : 0.3} />
+          <stop offset="100%" stopColor={fillTop} stopOpacity="0" />
         </linearGradient>
+        {variant === 'spectral' && (
+          <linearGradient id={`${gid}-stroke`} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#FF8A3D" />
+            <stop offset="34%" stopColor="#FF3D8A" />
+            <stop offset="68%" stopColor="#A855F7" />
+            <stop offset="100%" stopColor="#4F7DFF" />
+          </linearGradient>
+        )}
       </defs>
       <path d={area} fill={`url(#${gid}-fill)`} className="chart-fill" />
       <path
         d={line}
         fill="none"
         stroke={stroke}
-        strokeWidth="2.25"
+        strokeWidth={variant === 'mono' ? 1.75 : 2.25}
         strokeLinecap="round"
         strokeLinejoin="round"
         pathLength={1}
         className="chart-draw"
-        style={{ filter: `drop-shadow(0 0 6px color-mix(in srgb, ${stroke} 55%, transparent))` }}
+        style={variant === 'spectral' ? { filter: 'drop-shadow(0 0 8px rgba(168, 85, 247, 0.5))' } : variant === 'mono' ? undefined : { filter: `drop-shadow(0 0 6px color-mix(in srgb, ${solid} 55%, transparent))` }}
       />
       {userData && userData.length > 0 && (
         <path
@@ -173,8 +188,8 @@ export function AreaChart({
           opacity="0.9"
         />
       )}
-      <circle cx={last.x} cy={last.y} r="7" fill={stroke} opacity="0.22" />
-      <circle cx={last.x} cy={last.y} r="3" fill={stroke} />
+      <circle cx={last.x} cy={last.y} r="7" fill={dot} opacity="0.22" />
+      <circle cx={last.x} cy={last.y} r="3" fill={dot} />
     </svg>
   );
 }

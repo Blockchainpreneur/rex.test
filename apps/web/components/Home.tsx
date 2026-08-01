@@ -18,7 +18,9 @@ import {
 } from '@/lib/format';
 import type { SheetState } from './AppShell';
 import type { Tab } from './TabBar';
-import { AreaChart, BarChart, Brand, CardSkeleton, Icons, RexMark, Ring } from './ui';
+import { AreaChart, BarChart, Brand, CardSkeleton, Icons, Ring } from './ui';
+import { fmtPct } from '@/lib/format';
+import { RISK_LABELS } from './StrategyCard';
 import StrategyCard from './StrategyCard';
 import { TradeCard } from './ActivityTab';
 
@@ -99,21 +101,22 @@ export default function Home({
         </button>
       </header>
 
-      {/* the vault card — balance engraved on the object */}
-      <section className="py-1">
-        <div className="vault-card">
-          <div className="flex items-start justify-between">
-            <RexMark size={30} />
-            <span className="vault-kicker">Quant agentic trading</span>
-          </div>
-          <div>
+      {/* balance panel — figure + delta badge + spectral spark + action orbs */}
+      <section className="card flex flex-col" style={{ gap: 14, padding: 18 }}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="vault-kicker">Total Balance</span>
+              <span className="t-label">Total Balance</span>
+              <span className={`badge-pnl ${delta24 >= 0 ? '' : 'neg'}`}>
+                {privacy || totalSol <= 0
+                  ? MASK
+                  : `${delta24 >= 0 ? '+' : ''}${((delta24 / Math.max(totalSol - delta24, 1e-9)) * 100).toFixed(2)}%`}
+              </span>
               <button
                 type="button"
                 aria-label="Toggle privacy"
                 data-testid="privacy-eye"
-                style={{ opacity: 0.55 }}
+                className="text-2"
                 onClick={togglePrivacy}
               >
                 {privacy ? Icons.eyeOff(15) : Icons.eye(15)}
@@ -126,7 +129,11 @@ export default function Home({
               className="text-left"
               onClick={toggleCurrency}
             >
-              <span key={balanceBump} className={`vault-balance block ${balanceBump > 0 ? 'balance-step' : ''}`}>
+              <span
+                key={balanceBump}
+                className={`t-balance block ${balanceBump > 0 ? 'balance-step' : ''}`}
+                style={{ fontSize: 34 }}
+              >
                 {privacy
                   ? MASK
                   : currency === 'usd'
@@ -135,12 +142,30 @@ export default function Home({
               </span>
             </button>
             <span
-              className={`t-metric mt-1 block ${delta24 >= 0 ? 'pnl-pos' : 'pnl-neg'}`}
+              className={`t-label mt-0.5 block ${delta24 >= 0 ? 'pnl-pos' : 'pnl-neg'}`}
               data-testid="delta-24h"
             >
               {privacy ? MASK : `${fmtSol(delta24, { sign: true })} · 24h`}
             </span>
           </div>
+          <div style={{ width: 128, flexShrink: 0, paddingTop: 6 }}>
+            <AreaChart data={privacy ? [0, 0] : spark7d} width={128} height={52} variant="spectral" />
+          </div>
+        </div>
+
+        <div className="flex items-start" style={{ gap: 8 }}>
+          {TILES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className="action-orb"
+              data-testid={`tile-${t.id}`}
+              onClick={() => openTile(t.id)}
+            >
+              <span className="orb">{t.icon(20)}</span>
+              <span className="t-label" style={{ fontSize: 11 }}>{t.label}</span>
+            </button>
+          ))}
         </div>
       </section>
 
@@ -169,22 +194,6 @@ export default function Home({
         <AreaChart data={privacy ? [0, 0] : spark7d} width={358} height={84} />
       </section>
 
-      {/* tiles ×4 */}
-      <section className="grid grid-cols-4" style={{ gap: 'var(--gap)' }}>
-        {TILES.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className="tile"
-            data-testid={`tile-${t.id}`}
-            onClick={() => openTile(t.id)}
-          >
-            <span className="icon-lens" style={{ width: 34, height: 34 }}>{t.icon(18)}</span>
-            <span className="t-label">{t.label}</span>
-          </button>
-        ))}
-      </section>
-
       {/* strategies */}
       <section className="mt-2 flex flex-col" style={{ gap: 'var(--gap)' }}>
         <h2 className="t-section">Strategies</h2>
@@ -208,15 +217,27 @@ export default function Home({
         {discover.length > 0 && (
           <>
             <h2 className="t-section mt-2">Discover</h2>
-            {discover.map((s) => (
-              <StrategyCard
-                key={s.id}
-                strategy={s}
-                trades={trades}
-                subscribed={false}
-                onOpen={() => onOpenSheet({ kind: 'strategy', sid: s.id })}
-              />
-            ))}
+            {/* asset-quote grid — name, live ROI, neutral mini-chart */}
+            <div className="grid grid-cols-2" style={{ gap: 'var(--gap)' }}>
+              {discover.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className="asset-tile"
+                  data-testid={`asset-tile-${s.id}`}
+                  onClick={() => onOpenSheet({ kind: 'strategy', sid: s.id })}
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="t-card truncate">${s.name.toUpperCase()}</span>
+                    <span className="pill">{RISK_LABELS[s.riskBand]}</span>
+                  </div>
+                  <AreaChart data={s.spark} width={140} height={44} variant="mono" />
+                  <span className={`t-metric ${s.roi7d >= 0 ? 'pnl-pos' : 'pnl-neg'}`}>
+                    {fmtPct(s.roi7d)}
+                  </span>
+                </button>
+              ))}
+            </div>
           </>
         )}
       </section>

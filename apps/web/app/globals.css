@@ -22,7 +22,7 @@
   --specular: rgba(255, 255, 255, 0.85);
   --edge-hi: rgba(255, 255, 255, 0.95);
   --edge-lo: rgba(0, 0, 0, 0.09);
-  --edge-tint: rgba(100, 120, 255, 0.22);
+  --edge-tint: rgba(168, 85, 247, 0.2);
   --shadow-card: 0 1px 2px rgba(10, 10, 10, 0.03), 0 12px 32px -14px rgba(10, 10, 10, 0.14);
   --shadow-float: 0 2px 4px rgba(10, 10, 10, 0.05), 0 20px 48px -16px rgba(10, 10, 10, 0.22);
   --lens: rgba(10, 10, 10, 0.055);
@@ -43,9 +43,9 @@
 }
 
 [data-theme='dark'] {
-  --bg: #0a0a0a;
-  --surface: #151517;
-  --surface-2: #1b1b1e;
+  --bg: #08070a;
+  --surface: #141317;
+  --surface-2: #1a191f;
   --border: rgba(255, 255, 255, 0.06);
   --border-strong: rgba(255, 255, 255, 0.11);
   --text-1: #ffffff;
@@ -54,14 +54,14 @@
   --negative: #ef4444;
   --accent: #22c55e;
 
-  --glass: color-mix(in srgb, #151517 62%, transparent);
-  --glass-2: color-mix(in srgb, #1b1b1e 55%, transparent);
-  --glass-heavy: color-mix(in srgb, #101012 80%, transparent);
-  --glass-sheet: color-mix(in srgb, #111113 97%, transparent);
+  --glass: color-mix(in srgb, #141317 62%, transparent);
+  --glass-2: color-mix(in srgb, #1a191f 55%, transparent);
+  --glass-heavy: color-mix(in srgb, #0f0e12 80%, transparent);
+  --glass-sheet: color-mix(in srgb, #100f13 97%, transparent);
   --specular: rgba(255, 255, 255, 0.12);
   --edge-hi: rgba(255, 255, 255, 0.32);
   --edge-lo: rgba(255, 255, 255, 0.05);
-  --edge-tint: rgba(125, 145, 255, 0.22);
+  --edge-tint: rgba(168, 85, 247, 0.26);
   --shadow-card: 0 1px 0 rgba(0, 0, 0, 0.2), 0 16px 40px -16px rgba(0, 0, 0, 0.55);
   --shadow-float: 0 2px 6px rgba(0, 0, 0, 0.3), 0 24px 64px -16px rgba(0, 0, 0, 0.7);
   --lens: rgba(255, 255, 255, 0.09);
@@ -95,15 +95,16 @@ body::before {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(680px 460px at 85% -10%, rgba(255, 255, 255, 0.1), transparent 60%),
-    radial-gradient(560px 520px at -14% 26%, rgba(125, 145, 255, 0.13), transparent 58%),
-    radial-gradient(760px 600px at 60% 114%, rgba(90, 220, 220, 0.09), transparent 62%);
+    radial-gradient(720px 520px at 88% -12%, rgba(168, 85, 247, 0.17), transparent 58%),
+    radial-gradient(600px 560px at -16% 30%, rgba(255, 61, 138, 0.1), transparent 55%),
+    radial-gradient(780px 640px at 55% 116%, rgba(79, 125, 255, 0.13), transparent 60%),
+    radial-gradient(400px 300px at 50% 42%, rgba(138, 84, 255, 0.07), transparent 70%);
 }
 [data-theme='light'] body::before {
   background:
-    radial-gradient(680px 460px at 85% -10%, rgba(10, 10, 10, 0.05), transparent 60%),
-    radial-gradient(560px 520px at -14% 26%, rgba(100, 120, 255, 0.09), transparent 58%),
-    radial-gradient(760px 600px at 60% 114%, rgba(40, 170, 170, 0.07), transparent 62%);
+    radial-gradient(720px 520px at 88% -12%, rgba(168, 85, 247, 0.1), transparent 58%),
+    radial-gradient(600px 560px at -16% 30%, rgba(255, 61, 138, 0.06), transparent 55%),
+    radial-gradient(780px 640px at 55% 116%, rgba(79, 125, 255, 0.08), transparent 60%);
 }
 /* fine grain — kills gradient banding, adds physical texture */
 body::after {
@@ -284,8 +285,8 @@ button.card:active, a.card:active { transform: scale(0.985); }
   bottom: calc(12px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
-  width: calc(100% - 32px);
-  max-width: 432px;
+  width: auto;
+  min-width: 264px;
   z-index: 40;
   border-radius: var(--r-pill);
   border: 1px solid transparent;
@@ -301,12 +302,9 @@ button.card:active, a.card:active { transform: scale(0.985); }
 .tab {
   flex: 1;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 8px 0 7px;
-  font-size: 11px;
-  font-weight: 500;
+  justify-content: center;
+  padding: 12px 22px;
   color: var(--text-2);
   border-radius: var(--r-pill);
   transition: color var(--t-fast) ease, background var(--t-fast) ease, transform var(--t-fast) var(--spring);
@@ -561,6 +559,65 @@ button.card:active, a.card:active { transform: scale(0.985); }
   -webkit-backdrop-filter: blur(16px) saturate(150%);
   box-shadow: inset 0 1px 0 var(--specular), var(--shadow-card);
 }
+
+/* delta badge — solid pill on the balance (reference grammar) */
+.badge-pnl {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 7px;
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #ffffff;
+  background: var(--positive);
+}
+.badge-pnl.neg { background: var(--negative); }
+
+/* circular action orbs — Deposit / Withdraw / … */
+.action-orb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+}
+.action-orb .orb {
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-1);
+  background:
+    linear-gradient(var(--glass-2), var(--glass-2)) padding-box,
+    linear-gradient(155deg, var(--edge-hi), var(--edge-lo) 40%, var(--edge-tint)) border-box;
+  border: 1px solid transparent;
+  box-shadow: inset 0 1px 0 var(--specular), var(--shadow-card);
+  transition: transform var(--t-fast) var(--spring), box-shadow var(--t-fast) ease;
+}
+.action-orb:hover .orb { transform: translateY(-2px); box-shadow: inset 0 1px 0 var(--specular), var(--shadow-float); }
+.action-orb:active .orb { transform: scale(0.92); }
+
+/* asset tile — compact strategy quote card (2-col grid) */
+.asset-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 18px;
+  text-align: left;
+  background:
+    linear-gradient(var(--glass), var(--glass)) padding-box,
+    linear-gradient(155deg, var(--edge-hi), var(--edge-lo) 34%, var(--edge-tint) 68%, var(--edge-lo)) border-box;
+  border: 1px solid transparent;
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  box-shadow: inset 0 1px 0 var(--specular), var(--shadow-card);
+  transition: transform var(--t-fast) var(--spring), box-shadow var(--t-fast) ease;
+}
+.asset-tile:hover { transform: translateY(-2px); box-shadow: inset 0 1px 0 var(--specular), var(--shadow-float); }
+.asset-tile:active { transform: scale(0.97); }
 
 /* glass icon lens */
 .icon-lens {
