@@ -10,7 +10,7 @@ import type { StrategyPublic, TradePublic } from '@rexfun/shared';
 import { PAUSE_COPY } from '@rexfun/shared';
 import { fmtPct, realizedSeries } from '@/lib/format';
 import { prepareSignSend } from '@/lib/tx';
-import { Sparkline, Toggle } from './ui';
+import { AreaChart, Toggle } from './ui';
 
 export const RISK_LABELS = ['Low', 'Medium', 'High'] as const;
 // §2.1 — rendered verbatim under "What do risk levels mean?"
@@ -123,7 +123,7 @@ export default function StrategyCard({
       )}
 
       <button type="button" className="text-left" onClick={onOpen} aria-label={`${strategy.name} details`}>
-        <Sparkline data={strategy.spark} userData={userSpark} width={300} height={40} />
+        <AreaChart data={strategy.spark} userData={userSpark} width={326} height={64} />
       </button>
 
       <div className="flex items-start justify-between gap-2">

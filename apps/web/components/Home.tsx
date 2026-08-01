@@ -17,7 +17,7 @@ import {
 } from '@/lib/format';
 import type { SheetState } from './AppShell';
 import type { Tab } from './TabBar';
-import { Brand, CardSkeleton, Icons, Sparkline } from './ui';
+import { AreaChart, Brand, CardSkeleton, Icons } from './ui';
 import StrategyCard from './StrategyCard';
 import { TradeCard } from './ActivityTab';
 
@@ -104,7 +104,11 @@ export default function Home({
           <span className={`t-metric ${delta24 >= 0 ? 'pnl-pos' : 'pnl-neg'}`} data-testid="delta-24h">
             {privacy ? MASK : `${fmtSol(delta24, { sign: true })} · 24h`}
           </span>
-          <Sparkline data={spark7d} width={96} height={28} />
+          <span className="stat-label">Realized · 7D →</span>
+        </div>
+        {/* the growth panorama — realized equity, discrete steps (§6.1) */}
+        <div className="mt-3">
+          <AreaChart data={spark7d} width={358} height={96} />
         </div>
       </section>
 

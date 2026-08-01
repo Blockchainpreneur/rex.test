@@ -461,6 +461,37 @@ button.card:active, a.card:active { transform: scale(0.985); }
   color: var(--text-2);
 }
 
+/* ── charts — one-time draw-in on mount (page-load orchestration) ─────── */
+@keyframes chart-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.chart-draw { stroke-dasharray: 1; animation: chart-draw 650ms cubic-bezier(0.4, 0, 0.2, 1) both; }
+.chart-fill { animation: fade-in 650ms ease-out both; }
+
+/* big stat figures — numbers over words */
+.stat-num { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+.stat-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+/* landing feature chip — icon + two words, no prose */
+.feature-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--r-tile);
+  background:
+    linear-gradient(var(--glass), var(--glass)) padding-box,
+    linear-gradient(155deg, var(--edge-hi), var(--edge-lo) 34%, var(--edge-tint) 68%, var(--edge-lo)) border-box;
+  border: 1px solid transparent;
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  box-shadow: inset 0 1px 0 var(--specular), var(--shadow-card);
+}
+
 /* glass icon lens */
 .icon-lens {
   width: 38px;

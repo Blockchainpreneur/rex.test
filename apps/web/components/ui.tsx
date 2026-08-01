@@ -3,7 +3,7 @@
 // Hand-rolled primitives: Toggle, Sparkline, Skeleton, inline icons.
 // No component libraries — full design control (§6.0).
 
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 
 /* ── Toggle (role=switch; green fill allowed here) ─────────────────────── */
 export function Toggle({
@@ -76,6 +76,102 @@ export function Sparkline({
       {userData && userData.length > 0 && (
         <polyline points={points(userData)} fill="none" stroke="var(--text-2)" strokeWidth="1" strokeLinejoin="round" strokeLinecap="round" opacity="0.9" />
       )}
+    </svg>
+  );
+}
+
+/* ── AreaChart — the growth surface: smooth bezier line, gradient fill,
+      glow, live endpoint. Green/red only because it renders PnL data. ───── */
+function smoothPath(pts: { x: number; y: number }[]): string {
+  if (pts.length === 0) return '';
+  if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
+  let d = `M ${pts[0].x} ${pts[0].y}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const c1x = p1.x + (p2.x - p0.x) / 6;
+    const c1y = p1.y + (p2.y - p0.y) / 6;
+    const c2x = p2.x - (p3.x - p1.x) / 6;
+    const c2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C ${c1x.toFixed(2)} ${c1y.toFixed(2)}, ${c2x.toFixed(2)} ${c2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+  }
+  return d;
+}
+
+export function AreaChart({
+  data,
+  userData,
+  width = 358,
+  height = 110,
+  pnl = true,
+}: {
+  data: number[];
+  userData?: number[];
+  width?: number;
+  height?: number;
+  pnl?: boolean;
+}) {
+  const gid = useId();
+  const pad = 4;
+  const series = data.length >= 2 ? data : [0, ...(data.length ? data : [0])];
+
+  const toPts = (xs: number[]): { x: number; y: number }[] => {
+    const min = Math.min(...series, ...(userData ?? []));
+    const max = Math.max(...series, ...(userData ?? []));
+    const span = max - min || 1;
+    return xs.map((v, i) => ({
+      x: pad + (i / (xs.length - 1)) * (width - pad * 2),
+      y: height - pad - ((v - min) / span) * (height - pad * 2 - 6),
+    }));
+  };
+
+  const pts = toPts(series);
+  const trendUp = series[series.length - 1] >= series[0];
+  const stroke = pnl ? (trendUp ? 'var(--positive)' : 'var(--negative)') : 'var(--text-2)';
+  const line = smoothPath(pts);
+  const area = `${line} L ${pts[pts.length - 1].x.toFixed(2)} ${height} L ${pts[0].x.toFixed(2)} ${height} Z`;
+  const last = pts[pts.length - 1];
+
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      width={width}
+      height={height}
+      style={{ width: '100%', height: 'auto', overflow: 'visible' }}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={`${gid}-fill`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={stroke} stopOpacity="0.30" />
+          <stop offset="100%" stopColor={stroke} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={area} fill={`url(#${gid}-fill)`} className="chart-fill" />
+      <path
+        d={line}
+        fill="none"
+        stroke={stroke}
+        strokeWidth="2.25"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        pathLength={1}
+        className="chart-draw"
+        style={{ filter: `drop-shadow(0 0 6px color-mix(in srgb, ${stroke} 55%, transparent))` }}
+      />
+      {userData && userData.length > 0 && (
+        <path
+          d={smoothPath(toPts(userData))}
+          fill="none"
+          stroke="var(--text-2)"
+          strokeWidth="1.25"
+          strokeLinecap="round"
+          opacity="0.9"
+        />
+      )}
+      <circle cx={last.x} cy={last.y} r="7" fill={stroke} opacity="0.22" />
+      <circle cx={last.x} cy={last.y} r="3" fill={stroke} />
     </svg>
   );
 }
