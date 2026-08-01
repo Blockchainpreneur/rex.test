@@ -24,7 +24,12 @@ export interface PreparedTx {
 }
 
 async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { cache: 'no-store' });
+  // fail fast when the API edge is unreachable — the UI degrades to an
+  // offline state instead of shimmering forever
+  const res = await fetch(`${API_URL}${path}`, {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(8_000),
+  });
   if (!res.ok) throw new Error(`GET ${path} → ${res.status}`);
   return res.json() as Promise<T>;
 }

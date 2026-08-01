@@ -187,11 +187,21 @@ export default function AppShell() {
   if (!v) {
     return (
       <main className="app-frame pt-6">
-        <Skeleton className="mb-6 h-10 w-40" />
-        <div className="flex flex-col" style={{ gap: 'var(--gap)' }}>
-          <CardSkeleton />
-          <CardSkeleton />
-        </div>
+        {vault.error ? (
+          // API unreachable — say so and keep polling; never shimmer forever
+          <div className="card mt-6 flex flex-col items-center gap-2 py-8 text-center">
+            <p className="t-card">Connection lost</p>
+            <p className="t-label">Reconnecting to the engine…</p>
+          </div>
+        ) : (
+          <>
+            <Skeleton className="mb-6 h-10 w-40" />
+            <div className="flex flex-col" style={{ gap: 'var(--gap)' }}>
+              <CardSkeleton />
+              <CardSkeleton />
+            </div>
+          </>
+        )}
       </main>
     );
   }

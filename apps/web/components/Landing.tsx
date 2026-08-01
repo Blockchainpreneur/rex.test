@@ -101,6 +101,23 @@ export default function Landing() {
               </div>
             </div>
           </>
+        ) : strategies.error ? (
+          // API unreachable — degrade honestly, never shimmer forever
+          <>
+            <div className="flex items-center justify-between">
+              <span className="t-card">Live equity</span>
+              <span className="pill">Reconnecting…</span>
+            </div>
+            <AreaChart data={[0, 0]} width={358} height={120} pnl={false} />
+            <div className="mt-1 grid grid-cols-3 gap-2">
+              {['ROI · 7D', 'Win rate', 'Match · median'].map((l) => (
+                <div key={l} className="flex flex-col gap-1">
+                  <span className="stat-num text-2">—</span>
+                  <span className="stat-label">{l}</span>
+                </div>
+              ))}
+            </div>
+          </>
         ) : (
           <>
             <div className="flex items-center justify-between">
