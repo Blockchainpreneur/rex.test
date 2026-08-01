@@ -83,7 +83,7 @@ export default function Landing() {
                 {fmtPct(best.roi7d)}
               </span>
             </div>
-            <AreaChart data={best.spark} width={358} height={120} />
+            <AreaChart data={best.spark} width={358} height={120} up={best.roi7d >= 0} />
             <div className="mt-1 grid grid-cols-3 gap-2">
               <div className="flex flex-col gap-1">
                 <span className={`stat-num ${best.roi7d >= 0 ? 'pnl-pos' : 'pnl-neg'}`}>

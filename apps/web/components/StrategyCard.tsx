@@ -123,7 +123,7 @@ export default function StrategyCard({
       )}
 
       <button type="button" className="text-left" onClick={onOpen} aria-label={`${strategy.name} details`}>
-        <AreaChart data={strategy.spark} userData={userSpark} width={326} height={64} />
+        <AreaChart data={strategy.spark} userData={userSpark} width={326} height={64} up={strategy.roi7d >= 0} />
       </button>
 
       <div className="flex items-start justify-between gap-2">

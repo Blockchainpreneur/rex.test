@@ -106,12 +106,15 @@ export function AreaChart({
   width = 358,
   height = 110,
   pnl = true,
+  up,
 }: {
   data: number[];
   userData?: number[];
   width?: number;
   height?: number;
   pnl?: boolean;
+  /** override trend color so it always matches the stated figure */
+  up?: boolean;
 }) {
   const gid = useId();
   const pad = 4;
@@ -128,7 +131,7 @@ export function AreaChart({
   };
 
   const pts = toPts(series);
-  const trendUp = series[series.length - 1] >= series[0];
+  const trendUp = up ?? series[series.length - 1] >= series[0];
   const stroke = pnl ? (trendUp ? 'var(--positive)' : 'var(--negative)') : 'var(--text-2)';
   const line = smoothPath(pts);
   const area = `${line} L ${pts[pts.length - 1].x.toFixed(2)} ${height} L ${pts[0].x.toFixed(2)} ${height} Z`;
