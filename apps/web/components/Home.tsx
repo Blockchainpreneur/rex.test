@@ -17,7 +17,7 @@ import {
 } from '@/lib/format';
 import type { SheetState } from './AppShell';
 import type { Tab } from './TabBar';
-import { CardSkeleton, Icons, Sparkline } from './ui';
+import { Brand, CardSkeleton, Icons, Sparkline } from './ui';
 import StrategyCard from './StrategyCard';
 import { TradeCard } from './ActivityTab';
 
@@ -65,7 +65,7 @@ export default function Home({
     <div className="stagger flex flex-col" style={{ gap: 'var(--gap)' }}>
       {/* header */}
       <header className="flex items-center justify-between py-2">
-        <span className="t-card">Rex.fun</span>
+        <Brand size={22} />
         <button type="button" aria-label="Notifications" className="text-2">
           {Icons.bell(20)}
         </button>
@@ -118,7 +118,7 @@ export default function Home({
             data-testid={`tile-${t.id}`}
             onClick={() => openTile(t.id)}
           >
-            <span className="text-1">{t.icon(20)}</span>
+            <span className="icon-lens" style={{ width: 34, height: 34 }}>{t.icon(18)}</span>
             <span className="t-label">{t.label}</span>
           </button>
         ))}

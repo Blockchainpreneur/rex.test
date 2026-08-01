@@ -20,6 +20,9 @@
   --glass-heavy: color-mix(in srgb, #ffffff 78%, transparent);
   --glass-sheet: color-mix(in srgb, #ffffff 97%, transparent);
   --specular: rgba(255, 255, 255, 0.85);
+  --edge-hi: rgba(255, 255, 255, 0.95);
+  --edge-lo: rgba(0, 0, 0, 0.09);
+  --edge-tint: rgba(100, 120, 255, 0.22);
   --shadow-card: 0 1px 2px rgba(10, 10, 10, 0.03), 0 12px 32px -14px rgba(10, 10, 10, 0.14);
   --shadow-float: 0 2px 4px rgba(10, 10, 10, 0.05), 0 20px 48px -16px rgba(10, 10, 10, 0.22);
   --lens: rgba(10, 10, 10, 0.055);
@@ -56,6 +59,9 @@
   --glass-heavy: color-mix(in srgb, #101012 80%, transparent);
   --glass-sheet: color-mix(in srgb, #111113 97%, transparent);
   --specular: rgba(255, 255, 255, 0.12);
+  --edge-hi: rgba(255, 255, 255, 0.32);
+  --edge-lo: rgba(255, 255, 255, 0.05);
+  --edge-tint: rgba(125, 145, 255, 0.22);
   --shadow-card: 0 1px 0 rgba(0, 0, 0, 0.2), 0 16px 40px -16px rgba(0, 0, 0, 0.55);
   --shadow-float: 0 2px 6px rgba(0, 0, 0, 0.3), 0 24px 64px -16px rgba(0, 0, 0, 0.7);
   --lens: rgba(255, 255, 255, 0.09);
@@ -89,15 +95,25 @@ body::before {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(640px 420px at 82% -8%, rgba(255, 255, 255, 0.05), transparent 62%),
-    radial-gradient(520px 480px at -12% 28%, rgba(125, 145, 255, 0.05), transparent 60%),
-    radial-gradient(720px 560px at 55% 112%, rgba(90, 220, 220, 0.04), transparent 65%);
+    radial-gradient(680px 460px at 85% -10%, rgba(255, 255, 255, 0.1), transparent 60%),
+    radial-gradient(560px 520px at -14% 26%, rgba(125, 145, 255, 0.13), transparent 58%),
+    radial-gradient(760px 600px at 60% 114%, rgba(90, 220, 220, 0.09), transparent 62%);
 }
 [data-theme='light'] body::before {
   background:
-    radial-gradient(640px 420px at 82% -8%, rgba(10, 10, 10, 0.035), transparent 62%),
-    radial-gradient(520px 480px at -12% 28%, rgba(100, 120, 255, 0.045), transparent 60%),
-    radial-gradient(720px 560px at 55% 112%, rgba(40, 170, 170, 0.04), transparent 65%);
+    radial-gradient(680px 460px at 85% -10%, rgba(10, 10, 10, 0.05), transparent 60%),
+    radial-gradient(560px 520px at -14% 26%, rgba(100, 120, 255, 0.09), transparent 58%),
+    radial-gradient(760px 600px at 60% 114%, rgba(40, 170, 170, 0.07), transparent 62%);
+}
+/* fine grain — kills gradient banding, adds physical texture */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 * {
@@ -133,10 +149,12 @@ body::before {
 }
 
 .card {
-  background: var(--glass);
+  background:
+    linear-gradient(var(--glass), var(--glass)) padding-box,
+    linear-gradient(155deg, var(--edge-hi), var(--edge-lo) 34%, var(--edge-tint) 68%, var(--edge-lo)) border-box;
   backdrop-filter: blur(20px) saturate(160%);
   -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border: 1px solid var(--border-strong);
+  border: 1px solid transparent;
   border-radius: var(--r-card);
   padding: var(--pad);
   box-shadow: inset 0 1px 0 var(--specular), var(--shadow-card);
@@ -146,10 +164,12 @@ button.card:hover, a.card:hover { transform: translateY(-2px); box-shadow: inset
 button.card:active, a.card:active { transform: scale(0.985); }
 
 .tile {
-  background: var(--glass);
+  background:
+    linear-gradient(var(--glass), var(--glass)) padding-box,
+    linear-gradient(155deg, var(--edge-hi), var(--edge-lo) 34%, var(--edge-tint) 68%, var(--edge-lo)) border-box;
   backdrop-filter: blur(20px) saturate(160%);
   -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border: 1px solid var(--border-strong);
+  border: 1px solid transparent;
   border-radius: var(--r-tile);
   padding: 12px 8px;
   display: flex;
@@ -268,8 +288,10 @@ button.card:active, a.card:active { transform: scale(0.985); }
   max-width: 432px;
   z-index: 40;
   border-radius: var(--r-pill);
-  border: 1px solid var(--border-strong);
-  background: var(--glass-heavy);
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--glass-heavy), var(--glass-heavy)) padding-box,
+    linear-gradient(175deg, var(--edge-hi), var(--edge-lo) 40%, var(--edge-tint)) border-box;
   backdrop-filter: blur(28px) saturate(180%);
   -webkit-backdrop-filter: blur(28px) saturate(180%);
   box-shadow: inset 0 1px 0 var(--specular), var(--shadow-float);
@@ -338,10 +360,12 @@ button.card:active, a.card:active { transform: scale(0.985); }
   width: calc(100% - 20px);
   max-width: 460px;
   z-index: 51;
-  background: var(--glass-sheet);
+  background:
+    linear-gradient(var(--glass-sheet), var(--glass-sheet)) padding-box,
+    linear-gradient(165deg, var(--edge-hi), var(--edge-lo) 36%, var(--edge-tint) 72%, var(--edge-lo)) border-box;
   backdrop-filter: blur(40px) saturate(170%);
   -webkit-backdrop-filter: blur(40px) saturate(170%);
-  border: 1px solid var(--border-strong);
+  border: 1px solid transparent;
   border-radius: 28px;
   padding: 8px var(--pad) var(--pad);
   max-height: 88dvh;
@@ -402,6 +426,56 @@ button.card:active, a.card:active { transform: scale(0.985); }
   border: 1px solid var(--border);
   border-radius: 8px;
   animation: shimmer 1.4s ease-in-out infinite;
+}
+
+/* ── brand ────────────────────────────────────────────────────────────── */
+.brand { display: inline-flex; align-items: center; gap: 8px; }
+.brand-word { font-weight: 700; letter-spacing: -0.04em; color: var(--text-1); }
+
+/* ── landing hero ─────────────────────────────────────────────────────── */
+.hero { position: relative; display: flex; flex-direction: column; gap: 20px; }
+.hero-halo {
+  position: absolute;
+  top: -60px;
+  left: -40px;
+  width: 300px;
+  height: 300px;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgba(78, 203, 106, 0.22), transparent 70%);
+  filter: blur(6px);
+}
+[data-theme='light'] .hero-halo {
+  background: radial-gradient(closest-side, rgba(78, 203, 106, 0.18), transparent 70%);
+}
+.hero-h1 {
+  font-size: 44px;
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+}
+.hero-kicker {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+/* glass icon lens */
+.icon-lens {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  color: var(--text-1);
+  background:
+    linear-gradient(var(--glass-2), var(--glass-2)) padding-box,
+    linear-gradient(155deg, var(--edge-hi), var(--edge-lo) 40%, var(--edge-tint)) border-box;
+  border: 1px solid transparent;
+  box-shadow: inset 0 1px 0 var(--specular);
 }
 
 /* ── capacity bar ─────────────────────────────────────────────────────── */

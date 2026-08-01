@@ -1,26 +1,33 @@
 'use client';
 
-// Landing — PRD §6.7, reference left panel 1:1. Rows verbatim.
+// Landing — PRD §6.7: rows verbatim, h1 with accent second clause, trust strip.
+// Presentation: liquid-glass hero — REX mark with brand halo, glass rows with
+// icon lenses, floating CTA.
 
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import { FEE_DISCLOSURE } from '@rexfun/shared';
+import { Brand, Icons, RexMark } from './ui';
 
-const ROWS: { lead: string; body: string }[] = [
+const ROWS: { lead: string; body: string; icon: (s?: number) => React.ReactNode }[] = [
   {
     lead: 'Copy, exactly',
     body: 'same token, same side, same second, sized to your allocation',
+    icon: Icons.copy,
   },
   {
     lead: 'Millisecond matching',
     body: 'median match time published live, not claimed',
+    icon: Icons.zap,
   },
   {
     lead: 'Non-custodial',
     body: 'only you can withdraw; the engine can trade your vault, never empty it',
+    icon: Icons.lock,
   },
   {
     lead: 'Performance-only pricing',
     body: FEE_DISCLOSURE,
+    icon: Icons.diamond,
   },
 ];
 
@@ -34,22 +41,31 @@ export default function Landing() {
   return (
     <main className="app-frame stagger flex min-h-dvh flex-col pt-6">
       <header className="flex items-center justify-between py-2">
-        <span className="t-card">Rex.fun</span>
+        <Brand size={22} />
       </header>
 
-      <section className="mt-14">
-        <h1 className="t-balance" style={{ fontSize: 36 }}>
-          Smart wallet.{' '}
-          <span style={{ color: 'var(--accent)' }}>Smarter trading.</span>
-        </h1>
+      <section className="hero mt-12">
+        <div className="hero-halo" aria-hidden="true" />
+        <RexMark size={64} />
+        <div>
+          <p className="hero-kicker mb-3">Quant agentic trading</p>
+          <h1 className="hero-h1">
+            Smart wallet.
+            <br />
+            <span style={{ color: 'var(--accent)' }}>Smarter trading.</span>
+          </h1>
+        </div>
       </section>
 
       <section className="mt-10 flex flex-col" style={{ gap: 'var(--gap)' }}>
         {ROWS.map((r) => (
-          <div key={r.lead} className="card flex flex-col gap-1">
-            <span className="t-card">{r.lead}</span>
-            <span className="t-label" style={{ fontSize: 13 }}>
-              {r.body}
+          <div key={r.lead} className="card flex items-start gap-3">
+            <span className="icon-lens">{r.icon(18)}</span>
+            <span className="flex flex-col gap-1">
+              <span className="t-card">{r.lead}</span>
+              <span className="t-label" style={{ fontSize: 13, lineHeight: 1.45 }}>
+                {r.body}
+              </span>
             </span>
           </div>
         ))}

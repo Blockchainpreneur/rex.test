@@ -102,6 +102,38 @@ export function CardSkeleton() {
   );
 }
 
+/* ── Brand — official REX mark: faceted green blob · eye · mouth-bar ───── */
+export function RexMark({ size = 26 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size * (32 / 34)}
+      viewBox="0 0 34 32"
+      fill="none"
+      aria-hidden="true"
+      style={{ filter: 'drop-shadow(0 0 6px rgba(78, 203, 106, 0.45))', overflow: 'visible' }}
+    >
+      <polygon
+        points="15.5,1 23,2.6 28.8,8 30.5,15.5 28.4,23.8 22.6,29.2 15,31 7.7,29 2.6,23.2 0.6,15.7 2.8,8.3 8.2,2.8"
+        fill="#4ecb6a"
+      />
+      <circle cx="14" cy="9.9" r="2.7" fill="#000" />
+      <rect x="16" y="17.5" width="15.6" height="3.7" rx="1" fill="#000" />
+    </svg>
+  );
+}
+
+export function Brand({ size = 22 }: { size?: number }) {
+  return (
+    <span className="brand">
+      <RexMark size={size} />
+      <span className="brand-word" style={{ fontSize: size * 0.82 }}>
+        REX
+      </span>
+    </span>
+  );
+}
+
 /* ── Icons (16/20 px inline SVG) ───────────────────────────────────────── */
 function I({ children, size = 20 }: { children: ReactNode; size?: number }) {
   return (
@@ -154,6 +186,12 @@ export const Icons = {
   ),
   wallet: (s?: number) => (
     <I size={s}><path d="M20 7H5a2 2 0 0 1 0-4h13v4" /><path d="M3 5v14a2 2 0 0 0 2 2h16V7" /><path d="M16 14h2" /></I>
+  ),
+  zap: (s?: number) => (
+    <I size={s}><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8Z" /></I>
+  ),
+  lock: (s?: number) => (
+    <I size={s}><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></I>
   ),
   copy: (s?: number) => (
     <I size={s}><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></I>

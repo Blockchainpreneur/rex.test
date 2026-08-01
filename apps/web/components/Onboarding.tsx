@@ -13,7 +13,7 @@ import { fmtClock, fmtPct, fmtSol } from '@/lib/format';
 import { prepareSignSend } from '@/lib/tx';
 import { DepositBody } from './DepositSheet';
 import { RISK_LABELS } from './StrategyCard';
-import { CardSkeleton, Toggle } from './ui';
+import { Brand, CardSkeleton, Toggle } from './ui';
 
 const MIN_ALLOC_SOL = 0.25;
 const STEP_SOL = 0.25;
@@ -62,7 +62,7 @@ export default function Onboarding({
   return (
     <main className="app-frame flex min-h-dvh flex-col pt-6" data-testid="onboarding">
       <header className="flex items-center justify-between py-2">
-        <span className="t-card">Rex.fun</span>
+        <Brand size={22} />
       </header>
 
       {step === 'deposit' && (
