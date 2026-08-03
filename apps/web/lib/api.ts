@@ -20,12 +20,18 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4100
 const BEACON_URL =
   'https://gist.githubusercontent.com/Blockchainpreneur/4c4c3bd72135e51918429ba0e41eb715/raw/rex-beacon.json';
 
-let apiBase = API_URL;
 let wsBase: string | null = process.env.NEXT_PUBLIC_WS_URL ?? null;
 let beaconAt = 0;
 
 const isLocalHost = (): boolean =>
   typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname);
+
+/** Deployed clients go through the same-origin /api/rex proxy — client DNS
+ *  never touches the tunnel hostname. Localhost (dev + e2e mocks) stays direct. */
+function apiRoot(): string {
+  if (typeof window === 'undefined' || isLocalHost()) return API_URL;
+  return '/api/rex';
+}
 
 async function resolveBeacon(force = false): Promise<void> {
   if (typeof window === 'undefined' || isLocalHost()) return;
@@ -40,9 +46,8 @@ async function resolveBeacon(force = false): Promise<void> {
     });
     if (!res.ok) return;
     const j = (await res.json()) as { api?: string; ws?: string };
-    if (typeof j.api === 'string' && j.api.startsWith('https://')) {
-      apiBase = j.api;
-      wsBase = typeof j.ws === 'string' ? j.ws : null;
+    if (typeof j.ws === 'string' && j.ws.startsWith('wss://')) {
+      wsBase = j.ws; // WS goes direct (serverless can't proxy sockets); polling covers if DNS fails
     }
   } catch {
     // beacon unreachable — keep the current base
@@ -52,7 +57,7 @@ if (typeof window !== 'undefined') void resolveBeacon(true);
 
 /** Live WS endpoint — follows the beacon when it rotates. */
 export function currentWsUrl(): string {
-  return wsBase ?? apiBase.replace(/^http/, 'ws');
+  return wsBase ?? API_URL.replace(/^http/, 'ws');
 }
 
 export interface ActivityPage {
@@ -69,9 +74,9 @@ export interface PreparedTx {
 async function getOnce<T>(path: string): Promise<T> {
   // fail fast when the API edge is unreachable — the UI degrades to an
   // offline state instead of shimmering forever
-  const res = await fetch(`${apiBase}${path}`, {
+  const res = await fetch(`${apiRoot()}${path}`, {
     cache: 'no-store',
-    signal: AbortSignal.timeout(8_000),
+    signal: AbortSignal.timeout(14_000),
   });
   if (!res.ok) throw new Error(`GET ${path} → ${res.status}`);
   return res.json() as Promise<T>;
@@ -102,7 +107,7 @@ export async function prepareTx(
   owner: string,
   params: Record<string, unknown>,
 ): Promise<PreparedTx> {
-  const res = await fetch(`${apiBase}/tx/prepare`, {
+  const res = await fetch(`${apiRoot()}/tx/prepare`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ kind, owner, params }),
@@ -115,7 +120,7 @@ export async function prepareTx(
  *  Server is authoritative: existing wallets never re-bind; errors are non-fatal. */
 export async function bindReferral(wallet: string, code: string): Promise<void> {
   try {
-    await fetch(`${apiBase}/referrals/bind`, {
+    await fetch(`${apiRoot()}/referrals/bind`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ wallet, code }),
