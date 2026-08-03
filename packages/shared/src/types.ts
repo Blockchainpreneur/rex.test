@@ -26,6 +26,7 @@ export interface StrategyPublic {
   active: boolean;
   accepting: boolean;
   spark: number[];
+  spark30: number[];
   lastTrades: TradePublic[];
 }
 

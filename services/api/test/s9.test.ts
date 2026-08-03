@@ -100,6 +100,7 @@ describe('S9 schema layer — strict schemas reject injected keys', () => {
           active: true,
           accepting: true,
           spark: [0, 0.1],
+          spark30: [0, 0.1],
           lastTrades: [],
           [key]: 1,
         }),

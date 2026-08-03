@@ -18,8 +18,10 @@ import {
   median,
   tradePnlSol,
 } from '@/lib/format';
+import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import { prepareSignSend } from '@/lib/tx';
 import Sheet from './Sheet';
+import { AreaChart } from './ui';
 
 const MIN_ALLOC_SOL = 0.25;
 const STEP_SOL = 0.25;
@@ -43,6 +45,10 @@ export default function StrategySheet({
 }) {
   const { connection } = useConnection();
   const wallet = useWallet();
+  const { setVisible: openWalletModal } = useWalletModal();
+  const guest = owner === '';
+  const spark30 = strategy.spark30?.length ? strategy.spark30 : strategy.spark;
+  const pnl30 = spark30.length ? spark30[spark30.length - 1] - spark30[0] : 0;
 
   const sidKey = String(strategy.id);
   const allocSol = lamportsToSol(vault.allocBySid[sidKey] ?? 0);
@@ -93,6 +99,17 @@ export default function StrategySheet({
   return (
     <Sheet open={open} onClose={onClose} title={strategy.name}>
       <div className="flex flex-col gap-4 pb-2">
+        {/* 30-day realized performance */}
+        <div className="card flex flex-col gap-2" style={{ padding: 14 }}>
+          <div className="flex items-center justify-between">
+            <span className="stat-label">Performance · 30D</span>
+            <span className={`t-metric ${pnl30 >= 0 ? 'pnl-pos' : 'pnl-neg'}`}>
+              {`${pnl30 >= 0 ? '+' : ''}${pnl30.toFixed(3)} SOL`}
+            </span>
+          </div>
+          <AreaChart data={spark30} width={358} height={88} up={pnl30 >= 0} />
+        </div>
+
         {/* allocation stepper */}
         <div className="card flex flex-col gap-3">
           <span className="t-label">Allocation</span>
@@ -194,15 +211,21 @@ export default function StrategySheet({
 
         {error && <p className="t-label pnl-neg">{error}</p>}
 
-        <button
-          type="button"
-          className="btn"
-          disabled={!canSubmit}
-          data-testid="strategy-submit"
-          onClick={() => void submit(subscribed ? 'set_allocation' : 'subscribe')}
-        >
-          {subscribed ? 'Update allocation' : 'Start copying'}
-        </button>
+        {guest ? (
+          <button type="button" className="btn" onClick={() => openWalletModal(true)}>
+            Connect wallet to start copying
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn"
+            disabled={!canSubmit}
+            data-testid="strategy-submit"
+            onClick={() => void submit(subscribed ? 'set_allocation' : 'subscribe')}
+          >
+            {subscribed ? 'Update allocation' : 'Start copying'}
+          </button>
+        )}
 
         {subscribed && (
           <div className="flex flex-col gap-1">

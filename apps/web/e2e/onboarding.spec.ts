@@ -9,9 +9,12 @@ test('fresh wallet lands on onboarding with deposit chips and the REX line', asy
   await mockApi(page, { vault: { exists: false, allocBySid: {}, deployedBySid: {}, lossCarryBySid: {}, totalBalanceLamports: 0, freeSol: 0, claimableSol: 0 } });
   await page.goto('/');
 
-  // landing shows the four verbatim rows first
-  await expect(page.getByText('Copy, exactly')).toBeVisible();
-  await expect(page.getByText('Smarter trading.')).toBeVisible();
+  // guest mode first: the whole app is browsable with zero balance and live
+  // strategy data (user directive 2026-08-03)
+  await expect(page.getByTestId('total-balance')).toBeVisible();
+  await expect(page.getByTestId('total-balance')).toContainText('0.00');
+  await expect(page.getByTestId('strategy-card-1').first()).toBeVisible();
+  await expect(page.getByTestId('connect')).toBeVisible();
 
   await connectBurner(page);
 

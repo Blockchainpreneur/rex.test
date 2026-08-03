@@ -42,6 +42,7 @@ export const StrategyPublicSchema = z
     active: z.boolean(),
     accepting: z.boolean(),
     spark: z.array(z.number()),
+    spark30: z.array(z.number()),
     lastTrades: z.array(TradePublicSchema),
   })
   .strict();

@@ -162,9 +162,9 @@ export class Db {
     return rows.map((r) => this.mapTrade(r));
   }
 
-  /** 7-day realized equity series (SOL, one point/day, cumulative over window). */
-  sparkForStrategy(sid: number, nowTs = Math.floor(Date.now() / 1000)): number[] {
-    const from = nowTs - 7 * DAY_S;
+  /** N-day realized equity series (SOL, one point/day, cumulative over window). */
+  sparkForStrategy(sid: number, nowTs = Math.floor(Date.now() / 1000), days = 7): number[] {
+    const from = nowTs - days * DAY_S;
     const rows = safeRead([] as Array<{ day_epoch: number; pnl: number }>, () =>
       this.raw
         .prepare(
@@ -177,7 +177,7 @@ export class Db {
     const todayEpoch = Math.floor(nowTs / DAY_S);
     const spark: number[] = [];
     let equity = 0;
-    for (let d = todayEpoch - 6; d <= todayEpoch; d++) {
+    for (let d = todayEpoch - (days - 1); d <= todayEpoch; d++) {
       equity += (byDay.get(d) ?? 0) / 1e9;
       spark.push(equity);
     }

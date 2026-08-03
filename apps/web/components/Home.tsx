@@ -41,6 +41,7 @@ export default function Home({
   onOpenSheet,
   onTab,
   onShareTrade,
+  guest = false,
 }: {
   vault: VaultPublic;
   strategies: StrategyPublic[] | undefined;
@@ -49,6 +50,7 @@ export default function Home({
   onOpenSheet: (s: SheetState) => void;
   onTab: (t: Tab) => void;
   onShareTrade: (t: TradePublic) => void;
+  guest?: boolean;
 }) {
   const { privacy, togglePrivacy, currency, toggleCurrency, solPrice } = useSettings();
 
@@ -108,9 +110,11 @@ export default function Home({
             <div className="flex items-center gap-2">
               <span className="t-label">Total Balance</span>
               <span className={`badge-pnl ${delta24 >= 0 ? '' : 'neg'}`}>
-                {privacy || totalSol <= 0
+                {privacy
                   ? MASK
-                  : `${delta24 >= 0 ? '+' : ''}${((delta24 / Math.max(totalSol - delta24, 1e-9)) * 100).toFixed(2)}%`}
+                  : totalSol <= 0
+                    ? '+0.00%'
+                    : `${delta24 >= 0 ? '+' : ''}${((delta24 / Math.max(totalSol - delta24, 1e-9)) * 100).toFixed(2)}%`}
               </span>
               <button
                 type="button"
@@ -201,7 +205,11 @@ export default function Home({
         {strategies !== undefined && subscribed.length === 0 && (
           <div className="card">
             <p className="t-label">
-              {totalSol <= 0 ? 'Deposit SOL to start copying' : 'Pick a strategy below to start copying'}
+              {guest
+                ? 'Connect your wallet to start copying — every strategy below is live'
+                : totalSol <= 0
+                  ? 'Deposit SOL to start copying'
+                  : 'Pick a strategy below to start copying'}
             </p>
           </div>
         )}
@@ -214,7 +222,17 @@ export default function Home({
             onOpen={() => onOpenSheet({ kind: 'strategy', sid: s.id })}
           />
         ))}
-        {discover.length > 0 && (
+        {guest &&
+          discover.map((s) => (
+            <StrategyCard
+              key={s.id}
+              strategy={s}
+              trades={trades}
+              subscribed={false}
+              onOpen={() => onOpenSheet({ kind: 'strategy', sid: s.id })}
+            />
+          ))}
+        {!guest && discover.length > 0 && (
           <>
             <h2 className="t-section mt-2">Discover</h2>
             {/* asset-quote grid — name, live ROI, neutral mini-chart */}
@@ -231,7 +249,7 @@ export default function Home({
                     <span className="t-card truncate">${s.name.toUpperCase()}</span>
                     <span className="pill">{RISK_LABELS[s.riskBand]}</span>
                   </div>
-                  <AreaChart data={s.spark} width={140} height={44} variant="mono" />
+                  <AreaChart data={s.spark30?.length ? s.spark30 : s.spark} width={140} height={44} variant="mono" />
                   <span className={`t-metric ${s.roi7d >= 0 ? 'pnl-pos' : 'pnl-neg'}`}>
                     {fmtPct(s.roi7d)}
                   </span>

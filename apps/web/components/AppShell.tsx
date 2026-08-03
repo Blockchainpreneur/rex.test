@@ -6,7 +6,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
-import type { StreamMsg, TradePublic } from '@rexfun/shared';
+import { useWalletModal } from '@solana/wallet-adapter-react-ui';
+import type { StreamMsg, TradePublic, VaultPublic } from '@rexfun/shared';
 import { bindReferral, getActivity, getReferrals, getStrategies, getVault } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
 import { useStream } from '@/lib/ws';
@@ -27,6 +28,23 @@ import ReferralsSheet from './ReferralsSheet';
 import ShareModal from './ShareModal';
 import { CardSkeleton, Skeleton } from './ui';
 
+// Guest mode (§ user directive 2026-08-03): the whole app is browsable with no
+// wallet — zero balance, live strategy data — so a visitor understands the
+// product before connecting.
+const GUEST_VAULT: VaultPublic = {
+  exists: false,
+  owner: '',
+  pda: '',
+  freeSol: 0,
+  allocBySid: {},
+  deployedBySid: {},
+  lossCarryBySid: {},
+  realizedPnlSol: 0,
+  totalBalanceLamports: 0,
+  claimableSol: 0,
+  referredBy: false,
+};
+
 export type SheetState =
   | { kind: 'deposit' }
   | { kind: 'withdraw' }
@@ -37,6 +55,8 @@ export type SheetState =
 export default function AppShell() {
   const { publicKey, connected } = useWallet();
   const owner = connected && publicKey ? publicKey.toBase58() : null;
+  const guest = !owner;
+  const { setVisible: openWalletModal } = useWalletModal();
   const { shareEnabled } = useSettings();
 
   const [tab, setTab] = useState<Tab>('home');
@@ -181,9 +201,9 @@ export default function AppShell() {
   /* ── gates ─────────────────────────────────────────────────────────────── */
   // Landing-only mode (marketing domain): the app is unreachable regardless
   // of any wallet state.
-  if (process.env.NEXT_PUBLIC_LANDING_ONLY === '1' || !owner) return <Landing />;
+  if (process.env.NEXT_PUBLIC_LANDING_ONLY === '1') return <Landing />;
 
-  const v = vault.data;
+  const v = guest ? GUEST_VAULT : vault.data;
   if (!v) {
     return (
       <main className="app-frame pt-6">
@@ -206,8 +226,8 @@ export default function AppShell() {
     );
   }
 
-  if (onboarding === null && !v.exists) setOnboarding(true);
-  if (onboarding ?? !v.exists) {
+  if (owner && onboarding === null && !v.exists) setOnboarding(true);
+  if (owner && (onboarding ?? !v.exists)) {
     return (
       <Onboarding
         owner={owner}
@@ -222,6 +242,14 @@ export default function AppShell() {
   }
 
   const closeSheet = () => setSheet(null);
+  // guests: money flows route to the wallet modal; strategy detail stays open
+  const openSheet = (s: SheetState) => {
+    if (guest && s && s.kind !== 'strategy') {
+      openWalletModal(true);
+      return;
+    }
+    setSheet(s);
+  };
   const openStrategy = sheet?.kind === 'strategy'
     ? (strategies.data ?? []).find((s) => s.id === sheet.sid) ?? null
     : null;
@@ -235,14 +263,15 @@ export default function AppShell() {
             strategies={strategies.data}
             trades={trades}
             balanceBump={balanceBump}
-            onOpenSheet={setSheet}
+            onOpenSheet={openSheet}
             onTab={setTab}
             onShareTrade={shareTrade}
+            guest={guest}
           />
         )}
         {tab === 'strategies' && (
           <StrategiesTab
-            owner={owner}
+            owner={owner ?? ''}
             vault={v}
             strategies={strategies.data}
             trades={trades}
@@ -261,17 +290,28 @@ export default function AppShell() {
           />
         )}
         {tab === 'wallet' && (
-          <WalletTab owner={owner} vault={v} onOpenSheet={setSheet} />
+          <WalletTab owner={owner ?? ''} vault={v} onOpenSheet={openSheet} />
         )}
       </main>
 
-      <ClaimBar owner={owner} claimableSol={v.claimableSol} onClaimed={() => void mutateVault()} />
+      {guest ? (
+        <button
+          type="button"
+          className="claim-bar"
+          data-testid="connect"
+          onClick={() => openWalletModal(true)}
+        >
+          Connect wallet
+        </button>
+      ) : (
+        <ClaimBar owner={owner ?? ''} claimableSol={v.claimableSol} onClaimed={() => void mutateVault()} />
+      )}
       <TabBar active={tab} onChange={setTab} />
 
       <DepositSheet
         open={sheet?.kind === 'deposit'}
         onClose={closeSheet}
-        owner={owner}
+        owner={owner ?? ''}
         onDone={() => {
           closeSheet();
           void mutateVault();
@@ -280,7 +320,7 @@ export default function AppShell() {
       <WithdrawSheet
         open={sheet?.kind === 'withdraw'}
         onClose={closeSheet}
-        owner={owner}
+        owner={owner ?? ''}
         vault={v}
         onDone={() => {
           closeSheet();
@@ -291,7 +331,7 @@ export default function AppShell() {
         <StrategySheet
           open
           onClose={closeSheet}
-          owner={owner}
+          owner={owner ?? ''}
           strategy={openStrategy}
           vault={v}
           trades={trades}
@@ -301,7 +341,7 @@ export default function AppShell() {
       <ReferralsSheet
         open={sheet?.kind === 'referrals'}
         onClose={closeSheet}
-        owner={owner}
+        owner={owner ?? ''}
         data={referrals.data}
         onClaimed={() => {
           void referrals.mutate();

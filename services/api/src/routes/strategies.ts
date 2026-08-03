@@ -23,6 +23,7 @@ export function registerStrategiesRoutes(app: FastifyInstance, db: Db): void {
         active: s.active === 1,
         accepting: s.accepting === 1,
         spark: db.sparkForStrategy(s.id),
+        spark30: db.sparkForStrategy(s.id, Math.floor(Date.now() / 1000), 30),
         lastTrades: db.lastTradesForStrategy(s.id, 10),
       };
     });

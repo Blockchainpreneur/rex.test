@@ -47,6 +47,8 @@ export default function StrategyCard({
   );
 
   const winRate = strategy.winRate <= 1 ? strategy.winRate * 100 : strategy.winRate;
+  const spark30 = strategy.spark30?.length ? strategy.spark30 : strategy.spark;
+  const pnl30 = spark30.length ? spark30[spark30.length - 1] - spark30[0] : 0;
 
   const onToggle = (next: boolean) => {
     if (next && !isOn) {
@@ -122,8 +124,21 @@ export default function StrategyCard({
         </div>
       )}
 
+      {/* 30-day realized performance curve + PnL figure */}
       <button type="button" className="text-left" onClick={onOpen} aria-label={`${strategy.name} details`}>
-        <AreaChart data={strategy.spark} userData={userSpark} width={326} height={64} up={strategy.roi7d >= 0} />
+        <div className="mb-1 flex items-center justify-between">
+          <span className="stat-label">Performance · 30D</span>
+          <span className={`t-pill ${pnl30 >= 0 ? 'pnl-pos' : 'pnl-neg'}`} style={{ fontWeight: 600 }}>
+            {`${pnl30 >= 0 ? '+' : ''}${pnl30.toFixed(3)} SOL`}
+          </span>
+        </div>
+        <AreaChart
+          data={spark30}
+          userData={userSpark}
+          width={326}
+          height={72}
+          up={pnl30 >= 0}
+        />
       </button>
 
       <div className="flex items-start justify-between gap-2">

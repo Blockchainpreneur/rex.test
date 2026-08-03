@@ -52,6 +52,7 @@ export function strategyFixture(over: Record<string, unknown> = {}) {
     active: true,
     accepting: true,
     spark: [0, 0.4, 0.3, 0.9, 1.4, 1.2, 1.8],
+    spark30: Array.from({ length: 30 }, (_, i) => Math.sin(i / 5) * 0.4 + i * 0.06),
     lastTrades: [tradeFixture()],
     ...over,
   };
