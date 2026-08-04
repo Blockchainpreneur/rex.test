@@ -4,8 +4,8 @@
 //! Keep the three in lockstep.
 
 pub const WAC_SCALE: u128 = 1_000_000_000; // wac ×1e9
-pub const PERF_BPS: u128 = 2_000; // collector share of taxable
-pub const REFERRAL_BPS: u128 = 500; // referrer share of taxable (referred vaults)
+pub const PERF_BPS: u128 = 3_000; // TOTAL performance fee bps on taxable (§1.1 v2)
+pub const REFERRAL_BPS: u128 = 500; // referrer share, paid FROM the total (referred vaults)
 pub const BPS_DENOM: u128 = 10_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,8 +64,8 @@ pub fn apply_buy(pos: PositionState, qty: u64, lamports_in: u64) -> Result<Posit
 /// realized = P − floor(q*wac/1e9)                          // signed
 /// if realized > 0:
 ///     taxable      = max(0, realized − loss_carry)
-///     to_collector = floor(taxable*2000/10_000)
-///     to_referrer  = referrer ? floor(taxable*500/10_000) : 0
+///     to_collector = floor(taxable*(3000 − (referrer?500:0))/10_000)
+///     to_referrer  = referrer ? floor(taxable*500/10_000) : 0   // total 30% always
 ///     loss_carry  −= min(loss_carry, realized)
 /// else: fees = 0; loss_carry += (−realized)
 /// user_credit = P − to_collector − to_referrer             // dust → user (A7)
@@ -90,7 +90,10 @@ pub fn apply_sell(
         let carry = loss_carry as u128;
         let taxable128 = realized_u.saturating_sub(carry);
         taxable = taxable128 as u64; // ≤ realized ≤ gross ⇒ fits u64
-        to_collector = ((taxable as u128 * PERF_BPS) / BPS_DENOM) as u64;
+        // §1.1 v2 (user directive 2026-08-04): the user always pays PERF_BPS
+        // total; on referred vaults the referrer's cut comes OUT of it.
+        let collector_bps = if has_referrer { PERF_BPS - REFERRAL_BPS } else { PERF_BPS };
+        to_collector = ((taxable as u128 * collector_bps) / BPS_DENOM) as u64;
         to_referrer = if has_referrer {
             ((taxable as u128 * REFERRAL_BPS) / BPS_DENOM) as u64
         } else {

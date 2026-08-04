@@ -30,7 +30,9 @@ export function applySell(
   let taxable = 0n, toCollector = 0n, toReferrer = 0n, lossCarryAfter = lossCarry;
   if (realized > 0n) {
     taxable = realized > lossCarry ? realized - lossCarry : 0n;
-    toCollector = (taxable * PERF_BPS) / 10_000n;
+    // §1.1 v2: user always pays PERF_BPS total; referrer paid FROM it.
+    const collectorBps = hasReferrer ? PERF_BPS - REFERRAL_BPS : PERF_BPS;
+    toCollector = (taxable * collectorBps) / 10_000n;
     toReferrer = hasReferrer ? (taxable * REFERRAL_BPS) / 10_000n : 0n;
     lossCarryAfter = lossCarry - (lossCarry < realized ? lossCarry : realized);
   } else {

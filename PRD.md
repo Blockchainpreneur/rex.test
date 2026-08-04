@@ -2,7 +2,7 @@
 
 **v3.1 · 2026-07-26 · Luis Telleria / Boring Media · Self-contained: this file references no prior version and no external document.**
 
-Wallet-shaped web app. Connect wallet → deposit SOL → allocate to strategies (each = one operator-run wallet executing Luis's quant algos) → every strategy trade mirrored proportionally into the user's vault → fee only on realized profit at close → referrals earn 5% of invitees' profits → excess deposits over $750 auto-held in $REX. §10 is the Claude Code run protocol.
+Wallet-shaped web app. Connect wallet → deposit SOL → allocate to strategies (each = one operator-run wallet executing Luis's quant algos) → every strategy trade mirrored proportionally into the user's vault → fee only on realized profit at close (§1.1 v2: 3000 bps TOTAL; on referred vaults 500 bps of it goes to the referrer) → referrals earn 5% of invitees' profits → deposits auto-split 50% $REX / 50% USDC strategy pool (§2.4b). §10 is the Claude Code run protocol.
 
 ## Audit log v3.0 → v3.1 (findings → fixes; all applied below)
 | # | Finding | Fix |
@@ -46,7 +46,7 @@ Human-in-the-loop steps for a full devnet run: **exactly two — connect the tes
 
 ### 1.1 The only fee — performance, at close
 No fees on: buys, losing sells, deposits, withdrawals, REX conversions/unwinds, claims.
-`fee_bps = 2500` if `vault.referrer` set, else `2000`. Collector gets `2000 bps` of taxable; referrer the remaining `500 bps`.
+`fee_bps = 2500` if `vault.referrer` set, else `2000`. Collector gets `3000-bps-total (v2: collector 3000, or 2500 + 500 referrer on referred)` of taxable; referrer the remaining `500 bps`.
 
 Per-position state `{qty: u64, wac: u128 ×1e9}` (pure cost average). Per-subscription `loss_carry: u64`.
 ```

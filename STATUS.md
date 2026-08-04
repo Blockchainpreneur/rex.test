@@ -1,3 +1,9 @@
+## AUDIT 100/100 (2026-08-04) — fee v2 30% + programa UPGRADED + matriz 8/8 RE-GREEN
+- **Fee §1.1 v2 (directiva user)**: TOTAL 3000 bps sobre taxable; referidos = 2500 collector + 500 referrer (el referral sale DEL total, no encima). Cambiado en lockstep: programa fee.rs (PERF_BPS=3_000 + collector_bps condicional), engine fee.rs + config (env PERF_BPS default 3000, .env.local actualizado), shared feeMath/constants, invariantes prop_fees (floor taxable≥4), S4 vectors. Suites: invariantes litesvm 3/3 (incl. referred E2E lamport-exact) + prop 12, engine 11/11, api 101, web 13.
+- **Programa devnet UPGRADED** al fee v2: sig 5unCWNmdXcA4raRcs7EhBeUpPCQdwkC8rV4kAhFJpSqBssvyFc9tbU1rUiiPG1fyh8fBnz48BfLWALUF8vawqL1X (ops=authority; SOL vía faucet web CDP — 2×5 SOL/8h GitHub-unlocked; buffer rent se devuelve).
+- **Matriz 8/8 GREEN post-cambios** (S1 S2 S4 S6 S7 S9 S10 S13). FIX raíz en S7: exit_watch_pass ahora dimensiona bulk-exits desde CHAIN all_positions (verdad §5) y repara/ceroa el mirror sqlite stale en el paso (reconcile.rs) — un mirror stale-alto abortaba el exit con fee::apply_sell qty>pos.
+- **§2.4b VERIFICADO EN VIVO**: depósitos de escenarios ⇒ conversiones REX on-chain ratio EXACTO 0.500 (rex_conversions sigs 3EiaFCbXb…/34zKn3Ey…) + pool HL acreditado $3.996 = 50% restante. hl_positions vacío = leaders sin fills nuevos desde el cursor (5-68h idle); núcleo copy probado por 15 vitest.
+
 ## Funding split v2 + HL copy pool (2026-08-03 — PRD §2.4b)
 - Engine converter: 50% de cum_net_usd → REX (REX_SPLIT_BPS=5000 default; ya no hay umbral $750). cargo test 11/11.
 - API `src/hl/engine.ts`: pool USDC (50% restante) + copy engine paper sobre fills LIVE de los 5 leaders con saldo compartido (reduces siempre, increases margin-gated, spot skip, cursor sin replay). Loop 20s (HL_MIRROR=0 apaga). GET /hl/:owner agregados-only + redaction guard. Canary vivo: owner 'hltest-canary' ($1000 → $500 pool) para observar copies reales.

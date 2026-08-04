@@ -516,7 +516,7 @@ function writeEnvFiles(env: SynthEnv, w: Wallets, rexMint: PublicKey): void {
     `DB_PATH=data/rex.db`,
     `API_PORT=4100`,
     `COPY_CAP_USD=750`,
-    `PERF_BPS=2000`,
+    `PERF_BPS=3000`,
     `REFERRAL_BPS=500`,
     `POOL_DEPTH_SOL=${env.poolDepthSol}`,
     `MIN_POOL_SOL=${env.minPoolSol}`,

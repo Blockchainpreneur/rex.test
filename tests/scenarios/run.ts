@@ -46,11 +46,12 @@ const scenarios: Scenario[] = [
       const t1 = applySell(p, 400n, (3n * SOL) / 10n, 0n, true);
       assert(t1.out.realized === -(SOL / 10n) && t1.out.lossCarryAfter === SOL / 10n && t1.out.toCollector === 0n, 'T1');
       p = applyBuy(t1.pos, 500n, (5n * SOL) / 10n);
+      // §1.1 v2: total 3000 bps; referred = collector 2500 + referrer 500.
       const t2 = applySell(p, 500n, (11n * SOL) / 10n, t1.out.lossCarryAfter, true);
-      assert(t2.out.taxable === (5n * SOL) / 10n && t2.out.toCollector === SOL / 10n && t2.out.toReferrer === SOL / 40n
-        && t2.out.userCredit === (975n * SOL) / 1000n && t2.out.lossCarryAfter === 0n, 'T2 referred');
+      assert(t2.out.taxable === (5n * SOL) / 10n && t2.out.toCollector === (125n * SOL) / 1000n && t2.out.toReferrer === SOL / 40n
+        && t2.out.userCredit === (950n * SOL) / 1000n && t2.out.lossCarryAfter === 0n, 'T2 referred');
       const t2n = applySell(p, 500n, (11n * SOL) / 10n, t1.out.lossCarryAfter, false);
-      assert(t2n.out.toCollector === SOL / 10n && t2n.out.toReferrer === 0n && t2n.out.userCredit === (11n * SOL) / 10n - SOL / 10n, 'T2 non-referred');
+      assert(t2n.out.toCollector === (150n * SOL) / 1000n && t2n.out.toReferrer === 0n && t2n.out.userCredit === (950n * SOL) / 1000n, 'T2 non-referred');
       const p3 = applyBuy({ qty: 0n, wac: 0n }, 100n, SOL / 10n);
       const t3 = applySell(p3, 100n, (15n * SOL) / 100n, SOL / 10n, true);
       assert(t3.out.realized === SOL / 20n && t3.out.toCollector === 0n && t3.out.lossCarryAfter === SOL / 20n, 'T3 (A8)');

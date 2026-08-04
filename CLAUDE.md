@@ -2,7 +2,8 @@
 Non-custodial Solana copy-trading vault. Users deposit into a program vault
 only they can withdraw from; a registered executor mirrors operator-run
 strategy wallets into subscriber vaults. Fees: performance-only, on-chain,
-at close — 2000 bps to collector, +500 bps to referrer on referred vaults,
+at close — §1.1 v2: 3000 bps TOTAL on taxable; referred vaults split it
+2500 collector + 500 referrer (referral paid FROM the total),
 netted against subscription loss_carry (PRD §1.1). No fees on buys, losses,
 REX conversions. Spec: PRD.md — wins over everything. State: STATUS.md —
 read first, update before ending.

@@ -65,8 +65,10 @@ fn run(ops: &[Op], has_referrer: bool) -> (u64, u64, u64) {
                     "I1 violated"
                 );
 
-                // Fee formulas exact (floors).
-                assert_eq!(out.to_collector, ((out.taxable as u128 * 2_000) / 10_000) as u64);
+                // Fee formulas exact (floors). §1.1 v2: total 3000 bps; on
+                // referred vaults the 500 bps referral comes OUT of the total.
+                let collector_bps: u128 = if has_referrer { 2_500 } else { 3_000 };
+                assert_eq!(out.to_collector, ((out.taxable as u128 * collector_bps) / 10_000) as u64);
                 if has_referrer {
                     assert_eq!(out.to_referrer, ((out.taxable as u128 * 500) / 10_000) as u64);
                 } else {
@@ -105,8 +107,9 @@ fn run(ops: &[Op], has_referrer: bool) -> (u64, u64, u64) {
                     referrer_transfers += 1;
                     assert!(has_referrer && out.taxable > 0, "I4: referrer paid wrongly");
                 }
-                // Floor threshold: collector fee nonzero ⟺ taxable ≥ 5 (2000 bps).
-                assert_eq!(out.to_collector > 0, out.taxable >= 5);
+                // Floor threshold (§1.1 v2): collector fee nonzero ⟺ taxable ≥ 4
+                // (3000 bps → 4×0.30 ≥ 1; referred 2500 bps → 4×0.25 = 1).
+                assert_eq!(out.to_collector > 0, out.taxable >= 4);
                 if has_referrer {
                     assert_eq!(out.to_referrer > 0, out.taxable >= 20);
                 }

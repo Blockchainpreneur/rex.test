@@ -109,7 +109,7 @@ impl EngineConfig {
             db_path: repo_root.join(std::env::var("DB_PATH").unwrap_or_else(|_| "data/rex.db".into())),
             copy_cap_usd: opt_f64("COPY_CAP_USD", 750.0)?,
             rex_split: opt_f64("REX_SPLIT_BPS", 5000.0)? / 10_000.0,
-            perf_bps: opt_f64("PERF_BPS", 2000.0)? as u64,
+            perf_bps: opt_f64("PERF_BPS", 3000.0)? as u64,
             referral_bps: opt_f64("REFERRAL_BPS", 500.0)? as u64,
             sol_price_usd: opt_f64("SOL_PRICE_USD", 150.0)?,
             min_pool_lamports: (min_pool_sol * LAMPORTS_PER_SOL as f64) as u64,

@@ -120,7 +120,7 @@ export function loadEnv(): SynthEnv {
     apiPort: num('API_PORT', 4100),
     dbPath: str('DB_PATH', 'data/rex.db'),
     copyCapUsd: num('COPY_CAP_USD', 750),
-    perfBps: num('PERF_BPS', 2000),
+    perfBps: num('PERF_BPS', 3000),
     referralBps: num('REFERRAL_BPS', 500),
   };
 }

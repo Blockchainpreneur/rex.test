@@ -125,7 +125,11 @@ impl Reconciler {
         let vaults = self.chain.all_vaults().await?;
         let pda_owner: HashMap<Pubkey, Pubkey> =
             vaults.iter().map(|(pda, _, v)| (*pda, v.owner)).collect();
-        for (_pda, sub) in self.chain.all_subscriptions().await? {
+        // Fetched lazily on the first exit_requested sub: bulk-exit sizing must
+        // come from CHAIN positions (§5: chain is truth) — a stale mirror row
+        // must never size an exit. The mirror is repaired in passing.
+        let mut chain_positions: Option<Vec<(Pubkey, crate::accounts::PositionAcc)>> = None;
+        for (sub_pda, sub) in self.chain.all_subscriptions().await? {
             // This pass already holds every subscription — refresh the mirror
             // here too, so a fresh subscribe becomes copy-eligible in ≤5 s
             // instead of waiting for the 60 s §5 divergence sweep (whose
@@ -148,12 +152,27 @@ impl Reconciler {
                 continue;
             }
             let Some(owner) = pda_owner.get(&sub.vault) else { continue };
-            for pos in self.db.positions_for_owner(&owner.to_string())? {
-                if pos.sid != sub.sid || pos.qty == 0 {
-                    continue;
+            let owner_s = owner.to_string();
+            if chain_positions.is_none() {
+                chain_positions = Some(self.chain.all_positions().await?);
+            }
+            let all_pos = chain_positions.as_ref().unwrap();
+            let mut on_chain_mints: std::collections::HashSet<String> =
+                std::collections::HashSet::new();
+            for (_ppda, pos) in all_pos.iter().filter(|(_, p)| p.sub == sub_pda) {
+                let mint_s = pos.mint.to_string();
+                on_chain_mints.insert(mint_s.clone());
+                // repair the mirror to chain truth before sizing the exit
+                self.db.upsert_position(&owner_s, sub.sid, &mint_s, pos.qty, pos.wac)?;
+                if pos.qty > 0 {
+                    self.enqueue_exit(owner, sub.sid, &pos.mint, pos.qty).await?;
                 }
-                let Ok(mint) = Pubkey::from_str(&pos.mint) else { continue };
-                self.enqueue_exit(owner, sub.sid, &mint, pos.qty).await?;
+            }
+            // zero stale mirror ghosts (positions the chain no longer holds)
+            for pos in self.db.positions_for_owner(&owner_s)? {
+                if pos.sid == sub.sid && pos.qty > 0 && !on_chain_mints.contains(&pos.mint) {
+                    self.db.upsert_position(&owner_s, sub.sid, &pos.mint, 0, 0)?;
+                }
             }
         }
         Ok(())
