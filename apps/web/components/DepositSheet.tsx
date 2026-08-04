@@ -2,10 +2,11 @@
 
 // Deposit sheet — chips 1/5/10/Max, one signature (incl. init_vault on first
 // deposit — kind `deposit_init`, server composes). §6.6 REX line verbatim:
-// "Amounts over $750 are auto-secured in $REX" — no further in-app explanation.
+// §2.4b split line (REX_SPLIT_LINE verbatim) — no further in-app explanation.
 
 import { useEffect, useState } from 'react';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
+import { REX_SPLIT_LINE } from '@rexfun/shared';
 import { fmtSol } from '@/lib/format';
 import { prepareSignSend } from '@/lib/tx';
 import Sheet from './Sheet';
@@ -83,9 +84,9 @@ export function DepositBody({
       </div>
       {amount != null && <p className="t-metric text-center">{fmtSol(amount)}</p>}
       {walletSol != null && <p className="t-label text-center">Wallet: {fmtSol(walletSol)}</p>}
-      {/* §6.6 line — the only in-app REX explanation */}
+      {/* §2.4b line — the only in-app split explanation */}
       <p className="t-label text-center" data-testid="rex-line">
-        Amounts over $750 are auto-secured in $REX
+        {REX_SPLIT_LINE}
       </p>
       {error && <p className="t-label pnl-neg text-center">{error}</p>}
       <button

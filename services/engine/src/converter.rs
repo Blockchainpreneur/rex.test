@@ -1,6 +1,8 @@
-//! rex_converter (PRD §2.4 / §4.7): on cumulative net deposits over
-//! COPY_CAP_USD, swap the excess **free** SOL → REX via
-//! `convert_excess_to_rex` (no fee; I6 post-check on-chain). Ops-only: logs
+//! rex_converter (PRD §2.4b, funding split v2 — user directive 2026-08-03):
+//! a fixed fraction (REX_SPLIT_BPS, default 50%) of cumulative net deposits
+//! auto-converts **free** SOL → REX via `convert_excess_to_rex` (no fee; I6
+//! post-check on-chain). The other half funds the Hyperliquid strategy pool
+//! (credited API-side from the same cum_net_usd ledger). Ops-only: logs
 //! `REX_CONVERT{usd, lamports, sig}` to events + a `rex_conversions` row
 //! (vault column = OWNER base58). Rendered nowhere.
 //!
@@ -56,9 +58,9 @@ async fn pass(
     for owner_s in owners {
         let Ok(owner) = Pubkey::from_str(&owner_s) else { continue };
         let Some(money) = db.vault_money(&owner_s)? else { continue };
-        // to_convert_usd = max(0, cum_net_usd − CAP) − converted_usd
+        // §2.4b: to_convert_usd = cum_net_usd × rex_split − converted_usd
         let to_convert_usd =
-            (money.cum_net_usd - chain.cfg.copy_cap_usd).max(0.0) - money.converted_usd;
+            money.cum_net_usd * chain.cfg.rex_split - money.converted_usd;
         if to_convert_usd <= MIN_CONVERT_USD {
             continue;
         }

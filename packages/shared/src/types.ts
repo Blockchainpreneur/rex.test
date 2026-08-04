@@ -17,6 +17,17 @@ export interface TradePublic {
 }
 
 /** Live leader strategy — Hyperliquid-tracked, address NEVER exposed. */
+/** User's Hyperliquid strategy pool (§2.4b): the USDC half of deposits,
+ *  shared across all leader copies. Aggregates only — no coins, no addresses. */
+export interface HlPoolPublic {
+  funded: boolean;
+  usdcFree: number;
+  equityUsd: number;
+  realizedUsd: number;
+  unrealizedUsd: number;
+  perLeader: { leaderId: number; openNotionalUsd: number; unrealizedUsd: number; copies: number }[];
+}
+
 export interface LeaderPublic {
   id: number;
   name: string;

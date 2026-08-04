@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import type { StreamMsg, TradePublic, VaultPublic } from '@rexfun/shared';
-import { bindReferral, getActivity, getLeaders, getReferrals, getStrategies, getVault } from '@/lib/api';
+import { bindReferral, getActivity, getHl, getLeaders, getReferrals, getStrategies, getVault } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
 import { useStream } from '@/lib/ws';
 import { useSettings, syncRefCookie } from '@/lib/store';
@@ -66,6 +66,8 @@ export default function AppShell() {
   const vault = useApi(owner ? `vault:${owner}` : null, () => getVault(owner as string), 10_000);
   const strategies = useApi('strategies', getStrategies, 15_000);
   const leaders = useApi('leaders', getLeaders, 60_000);
+  // §2.4b: the USDC half of deposits, copying leaders with shared balance
+  const hlPool = useApi(owner ? `hl:${owner}` : null, () => getHl(owner as string), 15_000);
   const referrals = useApi(
     owner ? `ref:${owner}` : null,
     () => getReferrals(owner as string),
@@ -286,7 +288,7 @@ export default function AppShell() {
           />
         )}
         {tab === 'wallet' && (
-          <WalletTab owner={owner ?? ''} vault={v} trades={trades} onOpenSheet={openSheet} onTab={setTab} />
+          <WalletTab owner={owner ?? ''} vault={v} trades={trades} hl={hlPool.data} onOpenSheet={openSheet} onTab={setTab} />
         )}
       </main>
 

@@ -1,3 +1,8 @@
+## Funding split v2 + HL copy pool (2026-08-03 — PRD §2.4b)
+- Engine converter: 50% de cum_net_usd → REX (REX_SPLIT_BPS=5000 default; ya no hay umbral $750). cargo test 11/11.
+- API `src/hl/engine.ts`: pool USDC (50% restante) + copy engine paper sobre fills LIVE de los 5 leaders con saldo compartido (reduces siempre, increases margin-gated, spot skip, cursor sin replay). Loop 20s (HL_MIRROR=0 apaga). GET /hl/:owner agregados-only + redaction guard. Canary vivo: owner 'hltest-canary' ($1000 → $500 pool) para observar copies reales.
+- UI: DepositSheet línea = REX_SPLIT_LINE verbatim; WalletTab card "Strategy pool · USDC".
+
 ## Deploy (2026-07-30 — topología actual)
 - **https://rex.fun** (+www) → landing ORIGINAL de Rex (deployment `rex-income-3d0f8ghfv`, alias directo; el plan free no permite rollback profundo, se usó `vercel alias set`). La app NO está en el dominio.
 - **https://rexfun-app.vercel.app** → la app de autotrading COMPLETA (proyecto Vercel `rexfun-app`, rootDirectory=apps/web), en dominio vercel hasta que el user la apruebe. Env NEXT_PUBLIC_{API,WS}_URL → túnel cloudflared (relanzado con `--no-autoupdate`: el auto-update de cloudflared mató el túnel anterior el 28-jul). API local CORS: WEB_ORIGINS incluye https://rexfun-app.vercel.app.

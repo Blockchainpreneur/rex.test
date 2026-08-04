@@ -10,6 +10,14 @@ export const DUST_FLOOR_LAMPORTS = 20_000_000n; // 0.02 SOL buy skip
 export const PERF_BPS = 2000n;
 export const REFERRAL_BPS = 500n;
 export const COPY_CAP_USD = 750;
+
+// Funding split v2 (§2.4b, user directive 2026-08-03): every SOL deposit
+// auto-splits — half secured in $REX on Solana, half credited as USDC to the
+// Hyperliquid strategy pool that copies the leader wallets.
+export const FUND_SPLIT_REX = 0.5;
+export const FUND_SPLIT_HL = 0.5;
+// The ONLY split copy allowed in-app (deposit sheet line, verbatim):
+export const REX_SPLIT_LINE = 'Auto-split: 50% secured in $REX · 50% USDC to live strategies';
 export const WAC_SCALE = 1_000_000_000n; // wac ×1e9
 
 // PRD §1.4 — the ONLY fee copy allowed anywhere in UI/marketing:

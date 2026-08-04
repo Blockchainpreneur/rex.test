@@ -101,6 +101,26 @@ Sells never skipped/scaled/floored/deprioritized. Per-strategy risk caps are sys
 ### 2.4 $750 cap → REX auto-hold
 `COPY_CAP_USD = 750` on cumulative net deposits (deposits − withdrawals), each valued at deposit-time price. On deposit confirm: `to_convert_usd = max(0, cum_net_usd − 750) − converted_usd`; if > $1, engine swaps that much **free** SOL → REX ≤ 60 s (no fee; `converted_usd` in Supabase; shortfall retries hourly and on each free-balance event). REX sits in the vault's REX ATA. **Rendered nowhere** — no cards, no activity, no history — but **included in Total Balance at acquisition cost** (a $2,000 depositor seeing $750 is a rug accusation). Withdraw beyond free SOL: sheet composes `owner_swap_rex_to_sol` + `withdraw` in one transaction, one signature — full exit always possible.
 
+### 2.4b Funding split v2 (2026-08-03 user directive — SUPERSEDES the §2.4 threshold policy)
+Deposits remain SOL-only. Every deposit auto-splits **50/50**:
+- **50% → $REX (Solana).** Same `convert_excess_to_rex` machinery as §2.4 (free-balance-only,
+  no fee, I6 post-check, rendered nowhere, included in Total Balance at cost) but the policy is
+  now `to_convert_usd = cum_net_usd × REX_SPLIT − converted_usd` (engine env `REX_SPLIT_BPS`,
+  default 5000). The $750 threshold no longer gates conversion.
+- **50% → USDC strategy pool (Hyperliquid).** The API credits a per-owner pool ledger from the
+  same `cum_net_usd` (`hl_pool.credited_usd = cum_net_usd × 0.5`, min $1 per credit) and a copy
+  engine mirrors the leader wallets' fills into the pool with **one shared balance across all
+  copies**: sizing is equity-proportional (`pool cash / leader accountValue`), position-reducing
+  fills ALWAYS mirror (same invariant as sells on Solana), position-increasing fills are
+  margin-gated and scale down to remaining free margin; spot fills are skipped; history is never
+  replayed (cursor starts at first sighting). Public surface `GET /hl/:owner` serves AGGREGATES
+  ONLY (equity, free margin, realized/unrealized, per-leader notional) — no coins, no addresses;
+  redaction guard 500s any payload containing a leader address.
+- **Sheet line (verbatim, shared const `REX_SPLIT_LINE`):**
+  "Auto-split: 50% secured in $REX · 50% USDC to live strategies"
+- **Paper-mode boundary (devnet):** the pool ledger runs over LIVE Hyperliquid fills/marks; the
+  actual SOL→USDC bridge + HL account custody is the mainnet milestone (out of scope until M6+).
+
 ### 2.5 Capacity
 `max_aum = 0.25 × median_pool_liquidity(strategy's 90d pools) ÷ typical_position_fraction`; weekly recompute; ratchet only after 14 days of green §8 at current AUM. Card shows capacity bar at ≥90% ("Nearly full" — the scarcity lever).
 

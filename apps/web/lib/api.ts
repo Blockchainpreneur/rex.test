@@ -3,6 +3,7 @@
 // open positions or REX (S9); nothing here re-widens them.
 
 import type {
+  HlPoolPublic,
   LeaderPublic,
   StrategyPublic,
   VaultPublic,
@@ -99,6 +100,7 @@ async function get<T>(path: string): Promise<T> {
 
 export const getStrategies = () => get<StrategyPublic[]>('/strategies');
 export const getLeaders = () => get<LeaderPublic[]>('/leaders');
+export const getHl = (owner: string) => get<HlPoolPublic>(`/hl/${owner}`);
 export const getVault = (owner: string) => get<VaultPublic>(`/vault/${owner}`);
 export const getActivity = (owner: string, cursor?: string) =>
   get<ActivityPage>(`/activity/${owner}${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);

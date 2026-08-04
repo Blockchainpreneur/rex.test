@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-interface LeaderCfg {
+export interface LeaderCfg {
   id: number;
   name: string;
   icon: string;
@@ -51,7 +51,7 @@ const LeaderPublicSchema = z
 export const LeadersResponseSchema = z.array(LeaderPublicSchema);
 type LeaderOut = z.infer<typeof LeadersResponseSchema.element>;
 
-function loadConfig(): LeaderCfg[] {
+export function loadLeadersConfig(): LeaderCfg[] {
   const path =
     process.env.LEADERS_PATH ?? resolve(process.cwd(), '../../.keys/leaders.json');
   try {
@@ -67,7 +67,7 @@ function loadConfig(): LeaderCfg[] {
   }
 }
 
-async function hl(body: Record<string, unknown>): Promise<unknown> {
+export async function hlInfo(body: Record<string, unknown>): Promise<unknown> {
   const res = await fetch(HL, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -186,7 +186,7 @@ export function toPublic(cfg: LeaderCfg, buckets: PortfolioBucket[], fills: Fill
 }
 
 export function registerLeadersRoutes(app: FastifyInstance): void {
-  const config = loadConfig();
+  const config = loadLeadersConfig();
   let cache: { at: number; out: LeaderOut[] } | null = null;
 
   app.get('/leaders', async (_req, reply) => {
@@ -195,8 +195,8 @@ export function registerLeadersRoutes(app: FastifyInstance): void {
       config.map(async (cfg) => {
         try {
           const [portfolio, fills] = await Promise.all([
-            hl({ type: 'portfolio', user: cfg.address }) as Promise<PortfolioBucket[]>,
-            hl({ type: 'userFills', user: cfg.address }) as Promise<Fill[]>,
+            hlInfo({ type: 'portfolio', user: cfg.address }) as Promise<PortfolioBucket[]>,
+            hlInfo({ type: 'userFills', user: cfg.address }) as Promise<Fill[]>,
           ]);
           return toPublic(cfg, portfolio, Array.isArray(fills) ? fills : []);
         } catch {

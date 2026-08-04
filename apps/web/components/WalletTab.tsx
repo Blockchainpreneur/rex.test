@@ -7,7 +7,7 @@
 
 import { useMemo, useState } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
-import type { TradePublic, VaultPublic } from '@rexfun/shared';
+import type { HlPoolPublic, TradePublic, VaultPublic } from '@rexfun/shared';
 import { useSettings } from '@/lib/store';
 import {
   fmtSol,
@@ -35,12 +35,14 @@ export default function WalletTab({
   owner,
   vault,
   trades,
+  hl,
   onOpenSheet,
   onTab,
 }: {
   owner: string;
   vault: VaultPublic;
   trades: TradePublic[];
+  hl?: HlPoolPublic;
   onOpenSheet: (s: SheetState) => void;
   onTab: (t: Tab) => void;
 }) {
@@ -162,6 +164,36 @@ export default function WalletTab({
           ))}
         </div>
       </section>
+
+      {/* §2.4b — the USDC half of deposits, copying every strategy from ONE
+          shared balance; aggregates only, wallets never rendered */}
+      {hl?.funded && (
+        <section className="card flex flex-col gap-2" data-testid="hl-pool" style={{ padding: 16 }}>
+          <div className="flex items-center justify-between">
+            <span className="t-label">Strategy pool · USDC</span>
+            <span className="pill">Live</span>
+          </div>
+          <span className="t-balance" style={{ fontSize: 26 }}>
+            {privacy ? MASK : fmtUsd(hl.equityUsd)}
+          </span>
+          <div className="flex items-center justify-between">
+            <span className="t-label">Free margin</span>
+            <span className="t-metric">{privacy ? MASK : fmtUsd(hl.usdcFree)}</span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="t-label">Unrealized PnL</span>
+            <span className={`t-metric ${hl.unrealizedUsd >= 0 ? 'pnl-pos' : 'pnl-neg'}`}>
+              {privacy ? MASK : fmtUsd(hl.unrealizedUsd, { sign: true })}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="t-label">Realized PnL</span>
+            <span className={`t-metric ${hl.realizedUsd >= 0 ? 'pnl-pos' : 'pnl-neg'}`}>
+              {privacy ? MASK : fmtUsd(hl.realizedUsd, { sign: true })}
+            </span>
+          </div>
+        </section>
+      )}
 
       <div className="card flex flex-col gap-1">
         <div className="flex items-center justify-between">

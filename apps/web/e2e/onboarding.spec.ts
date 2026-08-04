@@ -70,7 +70,7 @@ test('fresh wallet gets the deposit POPUP once — closable, app explorable', as
     await expect(page.getByTestId(`deposit-chip-${chip}`)).toBeVisible();
   }
   await expect(page.getByTestId('rex-line')).toHaveText(
-    'Amounts over $750 are auto-secured in $REX',
+    'Auto-split: 50% secured in $REX · 50% USDC to live strategies',
   );
   await expect(page.getByTestId('deposit-submit')).toBeDisabled();
   await page.getByTestId('deposit-chip-5').click();
@@ -94,4 +94,19 @@ test('existing vault never sees the auto deposit popup', async ({ page }) => {
 
   await expect(page.getByTestId('total-balance')).toBeVisible();
   await expect(page.getByTestId('deposit-chip-5')).toHaveCount(0);
+});
+
+test('wallet tab shows the USDC strategy pool (§2.4b)', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('/');
+  await connectBurner(page);
+
+  await page.getByRole('button', { name: 'Wallet', exact: true }).click();
+  const pool = page.getByTestId('hl-pool');
+  await expect(pool).toBeVisible();
+  await expect(pool).toContainText('Strategy pool · USDC');
+  await expect(pool).toContainText('$508.20'); // shared-balance equity
+  await expect(pool).toContainText('$312.40'); // free margin
+  await expect(pool).toContainText('-$4.40'); // unrealized
+  await expect(pool).toContainText('+$12.60'); // realized
 });

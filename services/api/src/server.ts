@@ -13,6 +13,7 @@ import { registerReferralsRoutes } from './routes/referrals.js';
 import { registerStrategiesRoutes } from './routes/strategies.js';
 import { registerLeadersRoutes } from './routes/leaders.js';
 import { registerVaultRoutes } from './routes/vault.js';
+import { registerHlRoutes, startHlMirror } from './hl/engine.js';
 import { registerStream } from './ws.js';
 
 async function main(): Promise<void> {
@@ -31,6 +32,9 @@ async function main(): Promise<void> {
 
   registerStrategiesRoutes(app, db);
   registerLeadersRoutes(app);
+  // §2.4b: USDC half of deposits + live leader-copy mirror (shared balance)
+  registerHlRoutes(app, db.raw);
+  if (process.env.HL_MIRROR !== '0') startHlMirror(db.raw);
   registerVaultRoutes(app, db, chain);
   registerActivityRoutes(app, db);
   registerReferralsRoutes(app, db, chain);

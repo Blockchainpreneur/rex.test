@@ -95,6 +95,21 @@ export function leaderFixture(over: Record<string, unknown> = {}) {
   };
 }
 
+export function hlFixture(over: Record<string, unknown> = {}) {
+  return {
+    funded: true,
+    usdcFree: 312.4,
+    equityUsd: 508.2,
+    realizedUsd: 12.6,
+    unrealizedUsd: -4.4,
+    perLeader: [
+      { leaderId: 101, openNotionalUsd: 120.5, unrealizedUsd: -4.4, copies: 6 },
+      { leaderId: 103, openNotionalUsd: 75.3, unrealizedUsd: 0, copies: 2 },
+    ],
+    ...over,
+  };
+}
+
 export function referralsFixture(over: Record<string, unknown> = {}) {
   return {
     code: 'abcd1234',
@@ -111,6 +126,7 @@ export interface MockOpts {
   vault?: Record<string, unknown>;
   strategies?: Record<string, unknown>[];
   leaders?: Record<string, unknown>[];
+  hl?: Record<string, unknown>;
   trades?: Trade[];
   referrals?: Record<string, unknown>;
   onBind?: (body: { wallet: string; code: string }) => void;
@@ -125,6 +141,9 @@ export async function mockApi(page: Page, opts: MockOpts = {}) {
     }
     if (p === '/leaders') {
       return route.fulfill({ json: opts.leaders ?? [leaderFixture()] });
+    }
+    if (p.startsWith('/hl/')) {
+      return route.fulfill({ json: { ...hlFixture(), ...opts.hl } });
     }
     if (p === '/referrals/bind') {
       opts.onBind?.(route.request().postDataJSON() as { wallet: string; code: string });
