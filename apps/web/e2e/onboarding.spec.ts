@@ -64,27 +64,34 @@ test('fresh wallet gets the deposit POPUP once — closable, app explorable', as
   await page.goto('/');
   await connectBurner(page);
 
-  // deposit sheet auto-opens as a popup with chips + the verbatim REX line
-  await expect(page.getByTestId('deposit-chip-5')).toBeVisible();
-  for (const chip of ['1', '5', '10', 'max']) {
+  // deposit sheet auto-opens as a popup with tiny chips + custom amount +
+  // the verbatim REX line (no funding minimums — user directive 2026-08-03)
+  await expect(page.getByTestId('deposit-chip-1')).toBeVisible();
+  for (const chip of ['0.1', '0.5', '1', 'max']) {
     await expect(page.getByTestId(`deposit-chip-${chip}`)).toBeVisible();
   }
   await expect(page.getByTestId('rex-line')).toHaveText(
     'Auto-split: 50% secured in $REX · 50% USDC to live strategies',
   );
   await expect(page.getByTestId('deposit-submit')).toBeDisabled();
-  await page.getByTestId('deposit-chip-5').click();
+  await page.getByTestId('deposit-chip-1').click();
   await expect(page.getByTestId('deposit-submit')).toBeEnabled();
+
+  // free-form amount accepts arbitrarily small deposits
+  await page.getByTestId('deposit-custom').fill('0.06');
+  await expect(page.getByTestId('deposit-submit')).toBeEnabled();
+  await page.getByTestId('deposit-custom').fill('');
+  await expect(page.getByTestId('deposit-submit')).toBeDisabled();
 
   // close with the X — the app stays fully explorable at zero balance
   await page.getByTestId('sheet-close').click();
-  await expect(page.getByTestId('deposit-chip-5')).toHaveCount(0);
+  await expect(page.getByTestId('deposit-chip-1')).toHaveCount(0);
   await expect(page.getByTestId('total-balance')).toBeVisible();
   await expect(page.getByTestId('leader-card-101')).toBeVisible();
 
   // reopening is manual (Fund CTA), never forced again
   await page.getByTestId('fund').click();
-  await expect(page.getByTestId('deposit-chip-5')).toBeVisible();
+  await expect(page.getByTestId('deposit-chip-1')).toBeVisible();
 });
 
 test('existing vault never sees the auto deposit popup', async ({ page }) => {
@@ -93,7 +100,7 @@ test('existing vault never sees the auto deposit popup', async ({ page }) => {
   await connectBurner(page);
 
   await expect(page.getByTestId('total-balance')).toBeVisible();
-  await expect(page.getByTestId('deposit-chip-5')).toHaveCount(0);
+  await expect(page.getByTestId('deposit-chip-1')).toHaveCount(0);
 });
 
 test('wallet tab shows the USDC strategy pool (§2.4b)', async ({ page }) => {

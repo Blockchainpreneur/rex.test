@@ -176,7 +176,7 @@ export async function mockApi(page: Page, opts: MockOpts = {}) {
 export async function connectBurner(page: Page) {
   await page.getByTestId('fund').click();
   const burner = page.getByRole('button', { name: /Burner Wallet/i });
-  const chip = page.getByTestId('deposit-chip-5');
+  const chip = page.getByTestId('deposit-chip-1');
   await expect(burner.or(chip).first()).toBeVisible({ timeout: 8_000 });
   if ((await burner.count()) > 0) {
     await burner.click();

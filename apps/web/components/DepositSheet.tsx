@@ -24,6 +24,7 @@ export function DepositBody({
   const wallet = useWallet();
   const [walletSol, setWalletSol] = useState<number | null>(null);
   const [amount, setAmount] = useState<number | null>(null);
+  const [custom, setCustom] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,10 +43,12 @@ export function DepositBody({
   }, [connection, wallet.publicKey]);
 
   const maxSol = walletSol != null ? Math.max(0, walletSol - FEE_BUFFER_SOL) : null;
+  // Small-wallet friendly (no minimums — user directive 2026-08-03): tiny
+  // chips plus a free-form amount field so any balance can fund.
   const chips: { label: string; value: number | null }[] = [
+    { label: '0.1', value: 0.1 },
+    { label: '0.5', value: 0.5 },
     { label: '1', value: 1 },
-    { label: '5', value: 5 },
-    { label: '10', value: 10 },
     { label: 'Max', value: maxSol },
   ];
 
@@ -76,12 +79,30 @@ export function DepositBody({
             aria-pressed={amount != null && c.value != null && Math.abs(amount - c.value) < 1e-9}
             disabled={c.value == null || c.value <= 0}
             data-testid={`deposit-chip-${c.label.toLowerCase()}`}
-            onClick={() => setAmount(c.value)}
+            onClick={() => {
+              setCustom('');
+              setAmount(c.value);
+            }}
           >
             {c.label}
           </button>
         ))}
       </div>
+      <input
+        type="text"
+        inputMode="decimal"
+        className="chip w-full text-center"
+        placeholder="Custom amount (SOL)"
+        value={custom}
+        data-testid="deposit-custom"
+        onChange={(e) => {
+          const v = e.target.value.replace(',', '.');
+          if (!/^\d*\.?\d*$/.test(v)) return;
+          setCustom(v);
+          const n = Number.parseFloat(v);
+          setAmount(Number.isFinite(n) && n > 0 ? n : null);
+        }}
+      />
       {amount != null && <p className="t-metric text-center">{fmtSol(amount)}</p>}
       {walletSol != null && <p className="t-label text-center">Wallet: {fmtSol(walletSol)}</p>}
       {/* §2.4b line — the only in-app split explanation */}
