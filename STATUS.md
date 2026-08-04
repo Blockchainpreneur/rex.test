@@ -1,3 +1,9 @@
+## USER WALLET TESTING + tiny chips + vacuous sells (2026-08-04, sesión live-test)
+- **User Phantom = Ewo6ZHf6…2GME fondeada con 1 SOL devnet desde ops** (su balance devnet era 0 — root cause de "no puedo fondear"; su SOL mainnet intacto). Vault aún exists:false — pendiente su primer depósito. Identificada vía 2,020 polls GET /vault en api-run13.log.
+- **DepositSheet**: chips 1/5/10 → **0.1/0.5/1/Max + input custom libre** (testid deposit-custom; sentinel E2E deposit-chip-1). QR del referral link YA existía (qrcode npm, 220px, ReferralsSheet). Playwright 19/19, deploy prod READY — **alias app.rex.fun ACTIVO** (el CNAME GoDaddy ya resolvió).
+- **FIX engine (route.rs/exec.rs @bfce040)**: `chain.position → Ok(None)` es AUTORITATIVO (nada held) — antes caía al mirror stale y error-loopeaba ("no position for sell" / "apply_sell qty>0"). Ahora: venta vacua `Build::NothingHeld` (evento SELL_NOTHING_HELD, NO es sell skipped — vender 0 es 0), ceroa el ghost row del mirror, y clamp del sell al qty real del chain; mirror-fallback SOLO en Err RPC. Engine 11/11.
+- ⚠️ `next build` con dev server vivo en :3000 CLOBBEREA `.next` → 18/19 Playwright fallan fantasma; restart dev server = fix (mismo footgun que expert).
+
 ## SIN MÍNIMOS DE FONDEO (2026-08-04, directiva user — tester wallets chicas)
 - min allocation 0.25 → **0.001 SOL** (programa+shared+UI; negative gate prueba bajo el floor nuevo); min reserve 0.05 → **0.01 SOL**; dust floor del engine env-tunable `DUST_FLOOR_LAMPORTS` (devnet .env.local=1000000 = 0.001 SOL). Programa devnet UPGRADED (sig 3SnF4wf…).
 - **FIX raíz (reconcile)**: primer avistamiento de un vault nuevo NO acreditaba el depósito inicial a cum_net_usd ⇒ el primer depósito de todo usuario nuevo se perdía del split §2.4b. Ahora acredita el balance completo una vez (guard cum_net_usd==0 evita doble conteo tras kv wipe).
