@@ -46,7 +46,6 @@ export default function LeaderCard({ leader }: { leader: LeaderPublic }) {
   const usd = leader.pnl[win];
   const series = leader.series[win];
   const up = pct >= 0;
-  const bestWin = leader.bestWins[0];
 
   return (
     <article className="card flex flex-col" style={{ gap: 12, padding: 16 }} data-testid={`leader-card-${leader.id}`}>
@@ -118,21 +117,6 @@ export default function LeaderCard({ leader }: { leader: LeaderPublic }) {
         height={84}
         up={up}
       />
-
-      {bestWin && (
-        <div className="flex items-center justify-between gap-2">
-          <span className="stat-label">Best win · 30D</span>
-          <span className="pill" data-testid={`leader-bestwin-${leader.id}`}>
-            {bestWin.side} {bestWin.coin}
-            <strong className="pnl-pos" style={{ marginLeft: 6 }}>
-              {fmtPctSigned(bestWin.pnlPct)}
-            </strong>
-            <span className="t-label" style={{ marginLeft: 6, fontSize: 10 }}>
-              {fmtUsdCompact(bestWin.pnlUsd)}
-            </span>
-          </span>
-        </div>
-      )}
     </article>
   );
 }

@@ -51,11 +51,8 @@ test('leader card: active by default, PnL windows graphed, wallet hidden', async
   await card.getByTestId('leader-101-win-ALL').click();
   await expect(card.getByTestId('leader-pnl-101')).toHaveText('+279%');
 
-  // best operation of the month: side + coin + its return % + its $ PnL
-  const best = card.getByTestId('leader-bestwin-101');
-  await expect(best).toContainText('Long HYPE');
-  await expect(best).toContainText('+22.7%');
-  await expect(best).toContainText('+$12.4K');
+  // best-win pill removed (user directive 2026-08-03)
+  await expect(card.getByTestId('leader-bestwin-101')).toHaveCount(0);
 
   // the tracked wallet address never reaches the page
   const html = await page.content();
