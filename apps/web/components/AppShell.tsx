@@ -149,6 +149,13 @@ export default function AppShell() {
     if (!owner || vaultExists !== false) return;
     if (depositPrompted.current === owner) return;
     depositPrompted.current = owner;
+    const key = `rex_deposit_prompted_${owner}`;
+    try {
+      if (window.localStorage.getItem(key)) return; // shown before — never force again
+      window.localStorage.setItem(key, '1');
+    } catch {
+      // storage unavailable — fall back to once-per-session
+    }
     setSheet({ kind: 'deposit' });
   }, [owner, vaultExists]);
 
