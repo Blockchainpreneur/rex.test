@@ -83,6 +83,15 @@ test('fresh wallet gets the deposit POPUP once — closable, app explorable', as
   await page.getByTestId('deposit-custom').fill('');
   await expect(page.getByTestId('deposit-submit')).toBeDisabled();
 
+  // amounts beyond the wallet balance disable submit with a visible reason
+  // (mocked RPC reports 5 SOL; fee buffer keeps max just under it)
+  await page.getByTestId('deposit-custom').fill('999');
+  await expect(page.getByTestId('deposit-over-max')).toBeVisible();
+  await expect(page.getByTestId('deposit-submit')).toBeDisabled();
+  await page.getByTestId('deposit-custom').fill('1');
+  await expect(page.getByTestId('deposit-over-max')).toHaveCount(0);
+  await expect(page.getByTestId('deposit-submit')).toBeEnabled();
+
   // close with the X — the app stays fully explorable at zero balance
   await page.getByTestId('sheet-close').click();
   await expect(page.getByTestId('deposit-chip-1')).toHaveCount(0);

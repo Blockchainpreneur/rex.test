@@ -14,12 +14,17 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: 'Rex.fun — Smart wallet. Smarter trading.',
   description: 'Non-custodial Solana copy-trading vault.',
+  icons: {
+    icon: [{ url: '/icon-192.png', sizes: '192x192', type: 'image/png' }],
+    apple: '/apple-touch-icon.png',
+  },
+  appleWebApp: { capable: true, statusBarStyle: 'black-translucent', title: 'Rex.fun' },
 };
 
+// No maximumScale cap: pinch-zoom must stay available (WCAG 1.4.4).
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
   themeColor: [
     { media: '(prefers-color-scheme: dark)', color: '#0A0A0A' },
     { media: '(prefers-color-scheme: light)', color: '#FFFFFF' },

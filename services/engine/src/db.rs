@@ -141,6 +141,11 @@ impl Db {
               id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, payload TEXT,
               ts INTEGER);
             CREATE INDEX IF NOT EXISTS idx_events_kind ON events(kind, id);
+            -- sells halted by Config.paused persist here until the resume
+            -- drain (A5: sells are deferred by pause, NEVER lost)
+            CREATE TABLE IF NOT EXISTS pending_sells(
+              vault TEXT, sid INTEGER, mint TEXT, qty INTEGER,
+              created_at INTEGER, PRIMARY KEY(vault, sid, mint));
             -- engine-private (see module header)
             CREATE TABLE IF NOT EXISTS engine_kv(
               key TEXT PRIMARY KEY, value TEXT);
@@ -212,6 +217,63 @@ impl Db {
                 params![key, value],
             )
             .map(|_| ())
+        })
+    }
+
+    // ---- pending sells (Config.paused deferral — A5) ---------------------
+
+    /** Accumulate a halted sell; repeats on the same position sum the qty. */
+    pub fn add_pending_sell(&self, vault: &str, sid: u16, mint: &str, qty: u64) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO pending_sells(vault, sid, mint, qty, created_at)
+                 VALUES (?1, ?2, ?3, ?4, strftime('%s','now'))
+                 ON CONFLICT(vault, sid, mint) DO UPDATE SET qty = qty + excluded.qty",
+                params![vault, sid as i64, mint, qty as i64],
+            )
+            .map(|_| ())
+        })
+    }
+
+    pub fn take_pending_sells(&self) -> Result<Vec<(String, u16, String, u64)>> {
+        self.with(|c| {
+            let mut st =
+                c.prepare("SELECT vault, sid, mint, qty FROM pending_sells ORDER BY created_at")?;
+            let rows: Vec<(String, u16, String, u64)> = st
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, i64>(1)? as u16,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, i64>(3)? as u64,
+                    ))
+                })?
+                .collect::<std::result::Result<_, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    pub fn delete_pending_sell(&self, vault: &str, sid: u16, mint: &str) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "DELETE FROM pending_sells WHERE vault = ?1 AND sid = ?2 AND mint = ?3",
+                params![vault, sid as i64, mint],
+            )
+            .map(|_| ())
+        })
+    }
+
+    /** Any landed fill for this vault? Used to gate first-sighting credits:
+     *  a vault with prior activity is NEVER a new depositor, even after a kv
+     *  wipe with cum_net_usd back at 0 (retained-PnL re-credit trap). */
+    pub fn has_landed_activity(&self, vault: &str) -> Result<bool> {
+        self.with(|c| {
+            let n: i64 = c.query_row(
+                "SELECT COUNT(*) FROM fills WHERE vault = ?1 AND status = 'LANDED' LIMIT 1",
+                params![vault],
+                |r| r.get(0),
+            )?;
+            Ok(n > 0)
         })
     }
 

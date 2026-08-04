@@ -21,8 +21,9 @@ const EnvSchema = z.object({
   DB_PATH: z.string().default('data/rex.db'),
   API_PORT: z.coerce.number().int().default(4100),
   COPY_CAP_USD: z.coerce.number().default(750),
-  PERF_BPS: z.coerce.number().int().default(3000),
-  REFERRAL_BPS: z.coerce.number().int().default(500),
+  // Fee bps are NOT env-tunable here on purpose: the API mirrors the on-chain
+  // program via @rexfun/shared constants — an env override would silently
+  // desync the preview from what the program actually charges.
   SOL_PRICE_USD: z.coerce.number().default(150),
 });
 

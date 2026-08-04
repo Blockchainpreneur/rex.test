@@ -11,12 +11,22 @@ export interface TwapPlan {
   maxTrancheUsd: number;
 }
 
+/** Execution ceiling: 240 tranches × 30s floor ≈ 2h worst case. A plan that
+ *  cannot fit means the pool is too shallow for the amount — the caller must
+ *  hold/queue the flow (visible in product), not silently grind for days. */
+export const MAX_TRANCHES = 240;
+
 /** §1.3 (deposits: horizon 300s) / §4.3 (withdraw residual: horizon 600s). */
 export function planTwap(amountUsd: number, reserveUsd: number, horizonS: number): TwapPlan {
   if (!(amountUsd > 0)) return { nTranches: 0, intervalS: 0, maxTrancheUsd: 0 };
   if (!(reserveUsd > 0)) throw new Error('planTwap: bad reserve');
   const maxTrancheUsd = reserveUsd * TRANCHE_RESERVE_FRAC;
   const nTranches = Math.ceil(amountUsd / maxTrancheUsd);
+  if (nTranches > MAX_TRANCHES) {
+    throw new Error(
+      `planTwap: ${nTranches} tranches exceeds MAX_TRANCHES=${MAX_TRANCHES} — amount too large for current pool depth`,
+    );
+  }
   const intervalS = Math.max(30, horizonS / nTranches);
   return { nTranches, intervalS, maxTrancheUsd };
 }
@@ -75,6 +85,9 @@ export function withdrawRexSources(
   const treasuryUsd = (Number(treasuryUnits) / Number(rexBase)) * twap30PriceUsdPerRex;
   const coveredUsd = Math.min(tradingUsd, treasuryUsd);
   const fromTreasuryUnits = BigInt(Math.floor((coveredUsd / twap30PriceUsdPerRex) * Number(rexBase)));
-  const residualUsd = Math.max(0, tradingUsd - coveredUsd);
+  // Residual computed from the FLOORED units actually served — the flooring
+  // shortfall goes to the market leg instead of being silently under-delivered.
+  const servedUsd = (Number(fromTreasuryUnits) / Number(rexBase)) * twap30PriceUsdPerRex;
+  const residualUsd = Math.max(0, tradingUsd - servedUsd);
   return { fromUserUnits: userUnits, fromTreasuryUnits, residualUsd };
 }

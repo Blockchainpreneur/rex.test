@@ -1,6 +1,6 @@
 // Referral codes per PRD §6.4: code = first 8 chars of base58(sha256(wallet)),
-// UNIQUE; on collision extend to 10 chars (then keep growing by 2 — total
-// ordering, deterministic per wallet). Row creation is first-write-wins:
+// UNIQUE; on collision extend to 10 then 12 chars (schema cap — longer codes
+// would fail BindRequestSchema). Row creation is first-write-wins:
 // INSERT OR IGNORE keyed on wallet; an existing row is NEVER modified, so a
 // wallet that first connected without a referrer stays referrer-less forever.
 import { createHash } from 'node:crypto';
@@ -47,19 +47,20 @@ export function ensureReferralRow(
   const existing = db.getReferralRow(wallet);
   if (existing) return { code: existing.code, referrer: existing.referrer, created: false };
 
-  let code = codeCandidate(wallet, 8);
-  if (db.codeInUse(code)) code = codeCandidate(wallet, 10);
-  let len = 12;
-  while (db.codeInUse(code) && len <= 44) {
-    code = codeMaterial(wallet).slice(0, len);
-    len += 2;
-  }
-
   const safeReferrer = referrer === wallet ? null : referrer; // referrer ≠ owner, always
-  db.insertReferralRowIfAbsent(wallet, safeReferrer, code);
-  const row = db.getReferralRow(wallet);
-  if (!row) throw new Error('referral row insert failed');
-  return { code: row.code, referrer: row.referrer, created: true };
+  // Codes are capped at 12 chars — BindRequestSchema max(12); longer codes
+  // would be permanently un-bindable. On a UNIQUE(code) race (two colliding
+  // prefixes inserting concurrently, pre-check passing for both) retry with
+  // the next length instead of trusting the pre-check.
+  for (const len of [8, 10, 12] as const) {
+    const code = codeCandidate(wallet, len);
+    if (db.codeInUse(code)) continue;
+    db.insertReferralRowIfAbsent(wallet, safeReferrer, code);
+    const row = db.getReferralRow(wallet);
+    if (row) return { code: row.code, referrer: row.referrer, created: true };
+    // INSERT OR IGNORE dropped on UNIQUE(code) — collision won the race; retry longer.
+  }
+  throw new Error('referral code space exhausted for wallet (sha256 12-char collision)');
 }
 
 /** Resolve a short code back to the referrer wallet that owns it. */

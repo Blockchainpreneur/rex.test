@@ -133,6 +133,57 @@ describe('shares & NAV (§3.2–§3.3)', () => {
     expect(fee).toBe(0);
   });
 
+  it('NAV ≤ 0 (wipeout / bad debt) halts issuance instead of minting Infinity', () => {
+    const l = new FundLedger();
+    l.creditDeposit('u', 100, 0, P0);
+    expect(() => l.creditDeposit('v', 100, 0, P0)).toThrow(/wipeout/); // nav 0
+    expect(() => l.creditDeposit('v', 100, -50, P0)).toThrow(/wipeout/); // bad debt
+    expect(l.totalShares).toBe(100); // ledger untouched
+  });
+
+  it('HWM never moves DOWN on a deposit — crystallized ground is never re-taxed', () => {
+    const l = new FundLedger();
+    l.creditDeposit('u', 100, 0, P0); // 100 shares @ nav 1.0
+    // crystallize at nav 2.0 → hwm 2.0 (fees on 1.0→2.0 already charged)
+    l.user('u').hwmNav = 2.0;
+    // nav crashes to 1.0; user deposits more (blend would give 1.5)
+    l.creditDeposit('u', 100, 100, P0); // equity 100 / 100 shares → nav 1.0
+    expect(l.user('u').hwmNav).toBe(2.0); // never lowered
+    // recovery to 2.0 charges NOTHING — that ground was already taxed
+    expect(withdrawFeeUsd(l.user('u').shares, 2.0, l.user('u').hwmNav)).toBe(0);
+    // same rule for the REX price HWM under DCA below the mark
+    l.creditRexUnits('u', TOKENS(100), 0.0002);
+    l.user('u').hwmRexPrice = 0.0002;
+    l.creditRexUnits('u', TOKENS(100), 0.0001); // buy the dip
+    expect(l.user('u').hwmRexPrice).toBe(0.0002);
+    const r = crystallizeStreamB(l.user('u').rexUnits, 0.0002, l.user('u').hwmRexPrice, false);
+    expect(r.unitsFee).toBe(0n); // no double charge on the bounce-back
+  });
+
+  it('runExclusive serializes async critical sections in order', async () => {
+    const l = new FundLedger();
+    const order: number[] = [];
+    const slow = l.runExclusive(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      order.push(1);
+    });
+    const fast = l.runExclusive(async () => {
+      order.push(2);
+    });
+    await Promise.all([slow, fast]);
+    expect(order).toEqual([1, 2]); // fast waited for slow — real mutex
+  });
+
+  it('burnShares keeps Σ user.shares === totalShares under drift', () => {
+    const l = new FundLedger();
+    l.creditDeposit('a', 100, 0, P0);
+    l.creditDeposit('b', 33.33, 133.33, P0); // irrational share count
+    const bShares = l.user('b').shares;
+    l.burnShares('b', bShares); // full exit
+    expect(l.user('b').shares).toBe(0);
+    expect(l.totalShares).toBeCloseTo(l.user('a').shares, 9); // exact conservation
+  });
+
   it('burn beyond holding throws; unit transfers conserve total', () => {
     const l = new FundLedger();
     l.creditDeposit('u', 100, 0, P0);
@@ -208,6 +259,29 @@ describe('weekly crystallization (§7.6)', () => {
     expect(l.user('inv').hwmRexPrice).toBe(0.0002);
   });
 
+  it('rolls back EVERYTHING if apply throws mid-epoch (no half-updated HWMs)', () => {
+    const { l, already } = setup();
+    const invUnitsBefore = l.user('inv').rexUnits;
+    const hwmBefore = l.user('inv').hwmNav;
+    const treasuryBefore = l.treasuryUnits;
+    // Force a mid-apply failure on the units transfer
+    const original = l.transferUnits.bind(l);
+    let calls = 0;
+    l.transferUnits = (..._args: Parameters<typeof original>) => {
+      calls += 1;
+      throw new Error('simulated persistence failure');
+    };
+    expect(() => crystallizeEpoch(l, 'W9', 1.5, 0.0002, () => null, already)).toThrow(/simulated/);
+    l.transferUnits = original;
+    expect(calls).toBeGreaterThan(0);
+    expect(l.user('inv').rexUnits).toBe(invUnitsBefore);
+    expect(l.user('inv').hwmNav).toBe(hwmBefore); // A-stream HWM also reverted
+    expect(l.treasuryUnits).toBe(treasuryBefore);
+    // retry after the failure charges exactly once
+    const retry = crystallizeEpoch(l, 'W9', 1.5, 0.0002, () => null, already);
+    expect(retry.entries.length).toBeGreaterThan(0);
+  });
+
   it('re-running the same epoch is a no-op (idempotent per user/epoch/stream)', () => {
     const { l, already, mark } = setup();
     const r1 = crystallizeEpoch(l, 'W1', 1.5, 0.0002, () => null, already);
@@ -279,6 +353,10 @@ describe('TWAP planning (§1.3, §4.3, §5)', () => {
   it('dynamic deposit cap = 2% of reserve (§5)', () => {
     expect(depositCapUsd(13_560)).toBeCloseTo(271.2);
   });
+  it('a plan beyond MAX_TRANCHES throws instead of grinding for days', () => {
+    expect(() => planTwap(1_000, 10, 600)).toThrow(/MAX_TRANCHES/); // $0.05 tranches
+    expect(planTwap(240 * 67.8, 13_560, 600).nTranches).toBe(240); // at the cap: ok
+  });
   it('withdraw REX cascade: user units → treasury → market residual (§4.3)', () => {
     const r = withdrawRexSources(100, TOKENS(500_000), TOKENS(300_000), 0.0002, REX_BASE);
     expect(r.fromUserUnits).toBe(TOKENS(500_000)); // direct transfer, zero AMM
@@ -314,7 +392,21 @@ describe('deposit state machine (§1.1, §2.2)', () => {
     expect(done.history.map((h) => h.state)).toContain('HL_CREDITED');
     expect(canTransition('ACTIVE', 'PENDING_SOL_CONFIRM')).toBe(false);
   });
-  it('5 failures park the deposit in ALERT with exponential backoff before', () => {
+  it('the REX leg advances independently — either leg can fail without the other', () => {
+    const t = new DepositTracker();
+    t.register(row);
+    // rex leg completes while the trade leg is still bridging
+    t.advanceRex('sig1', 'SWAPPING_REX', 1, 'r1');
+    t.advance('sig1', 'SWAPPING_USDC', 1, 'h1');
+    const r = t.advanceRex('sig1', 'REX_SETTLED', 2, 'r2');
+    expect(r.rexLeg).toBe('REX_SETTLED');
+    expect(r.tradeLeg).toBe('SWAPPING_USDC');
+    // trade leg parks in ALERT after 5 failures; rex leg stays settled
+    for (let i = 0; i < MAX_RETRIES; i++) t.recordFailure('sig1', i, 'trade');
+    expect(t.get('sig1')!.tradeLeg).toBe('ALERT');
+    expect(t.get('sig1')!.rexLeg).toBe('REX_SETTLED');
+  });
+  it('5 failures park the leg in ALERT with exponential backoff before', () => {
     const t = new DepositTracker();
     t.register(row);
     let last: ReturnType<DepositTracker['recordFailure']> | null = null;

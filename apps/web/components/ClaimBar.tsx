@@ -4,6 +4,8 @@
 
 import { useState } from 'react';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
+import { MASK } from '@/lib/format';
+import { useSettings } from '@/lib/store';
 import { prepareSignSend } from '@/lib/tx';
 import { Icons } from './ui';
 
@@ -18,9 +20,14 @@ export default function ClaimBar({
 }) {
   const { connection } = useConnection();
   const wallet = useWallet();
+  const { privacy } = useSettings();
   const [busy, setBusy] = useState(false);
 
   if (claimableSol <= 0) return null;
+  // the privacy eye masks every figure app-wide — the sticky bar included
+  const shown = privacy
+    ? MASK
+    : `${claimableSol.toLocaleString('en-US', { maximumFractionDigits: 3 })} SOL`;
 
   const claim = async () => {
     if (busy || !wallet.signTransaction) return;
@@ -42,11 +49,11 @@ export default function ClaimBar({
       onClick={claim}
       disabled={busy}
       data-testid="claim-bar"
-      aria-label={`Claim ${claimableSol} SOL of referral earnings`}
+      aria-label={`Claim ${shown} of referral earnings`}
     >
       <span>CLAIM</span>
       {Icons.diamond(14)}
-      <span>{claimableSol.toLocaleString('en-US', { maximumFractionDigits: 3 })} SOL</span>
+      <span>{shown}</span>
     </button>
   );
 }

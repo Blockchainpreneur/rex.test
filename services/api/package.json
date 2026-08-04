@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@fastify/cors": "^10.0.1",
+    "@fastify/rate-limit": "^11.2.0",
     "@fastify/websocket": "^11.0.1",
     "@rexfun/shared": "workspace:*",
     "@solana/web3.js": "^1.95.8",

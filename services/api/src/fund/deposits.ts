@@ -1,14 +1,19 @@
-// PRD-MAINNET §1.1 + §2.2 — deposit intake + async pipeline state machine.
-// This is asynchronous and it FAILS: every transition is persisted with
-// timestamp + tx hash; retries back off exponentially to a hard cap of 5,
-// then the deposit parks in ALERT for manual ops.
+// PRD-MAINNET §1.1 + §2.2 — deposit intake + async pipeline state machines.
+// The §1.2 split produces TWO independent legs per deposit — the REX leg
+// (swap half into $REX) and the trade leg (bridge half to HL) — each with its
+// own FSM, retries, and ALERT escape, because either can fail while the other
+// succeeds. Retries back off exponentially to a hard cap of 5, then the leg
+// parks in ALERT for manual ops.
+//
+// Persistence boundary: this class holds the invariants (legal transitions,
+// idempotency, buffering) IN MEMORY for testability; the M6 integration MUST
+// back it with the sqlite rows (UNIQUE tx_signature, transition log) before
+// real funds flow — a process restart on the in-memory form loses dedup.
 
 import { HL_MIN_DEPOSIT_USDC } from './types.js';
 
-export const DEPOSIT_STATES = [
+export const TRADE_LEG_STATES = [
   'PENDING_SOL_CONFIRM',
-  'SWAPPING_REX',
-  'REX_SETTLED',
   'SWAPPING_USDC',
   'BRIDGING_CCTP',
   'ARB_RECEIVED',
@@ -17,15 +22,18 @@ export const DEPOSIT_STATES = [
   'ACTIVE',
   'ALERT',
 ] as const;
-export type DepositState = (typeof DEPOSIT_STATES)[number];
+export type TradeLegState = (typeof TRADE_LEG_STATES)[number];
 
-/** §2.2 — the ONLY legal transitions. The REX leg and the trade leg advance
- *  independently after confirmation; ACTIVE requires HL_CREDITED (confirmed
- *  by clearinghouseState polling, never by the send receipt). */
-const TRANSITIONS: Record<DepositState, DepositState[]> = {
-  PENDING_SOL_CONFIRM: ['SWAPPING_REX', 'SWAPPING_USDC', 'ALERT'],
-  SWAPPING_REX: ['REX_SETTLED', 'ALERT'],
-  REX_SETTLED: [],
+export const REX_LEG_STATES = ['PENDING_SOL_CONFIRM', 'SWAPPING_REX', 'REX_SETTLED', 'ALERT'] as const;
+export type RexLegState = (typeof REX_LEG_STATES)[number];
+
+/** Back-compat union (§2.2 diagram states). */
+export type DepositState = TradeLegState | RexLegState;
+
+/** §2.2 — the ONLY legal transitions per leg. ACTIVE requires HL_CREDITED
+ *  (confirmed by clearinghouseState polling, never by the send receipt). */
+const TRADE_TRANSITIONS: Record<TradeLegState, TradeLegState[]> = {
+  PENDING_SOL_CONFIRM: ['SWAPPING_USDC', 'ALERT'],
   SWAPPING_USDC: ['BRIDGING_CCTP', 'ALERT'],
   BRIDGING_CCTP: ['ARB_RECEIVED', 'ALERT'],
   ARB_RECEIVED: ['HL_DEPOSIT_SENT', 'ALERT'],
@@ -35,11 +43,23 @@ const TRANSITIONS: Record<DepositState, DepositState[]> = {
   ALERT: [],
 };
 
-export function canTransition(from: DepositState, to: DepositState): boolean {
-  return TRANSITIONS[from].includes(to);
+const REX_TRANSITIONS: Record<RexLegState, RexLegState[]> = {
+  PENDING_SOL_CONFIRM: ['SWAPPING_REX', 'ALERT'],
+  SWAPPING_REX: ['REX_SETTLED', 'ALERT'],
+  REX_SETTLED: [], // success-terminal; failures exit via SWAPPING_REX → ALERT
+  ALERT: [],
+};
+
+export function canTransition(from: TradeLegState, to: TradeLegState): boolean {
+  return TRADE_TRANSITIONS[from].includes(to);
+}
+
+export function canTransitionRex(from: RexLegState, to: RexLegState): boolean {
+  return REX_TRANSITIONS[from].includes(to);
 }
 
 export interface TransitionRecord {
+  leg: 'trade' | 'rex';
   state: DepositState;
   atMs: number;
   txHash: string | null;
@@ -52,9 +72,11 @@ export interface DepositRow {
   txSignature: string;
   slot: number;
   blockTimeMs: number;
-  tradeLeg: DepositState;
+  tradeLeg: TradeLegState;
+  rexLeg: RexLegState;
   history: TransitionRecord[];
   retries: number;
+  rexRetries: number;
 }
 
 export const MAX_RETRIES = 5;
@@ -76,13 +98,20 @@ export class DepositTracker {
   private bufferUsdcByUser = new Map<string, number>();
 
   /** Returns the row if newly registered, null if the signature was seen. */
-  register(row: Omit<DepositRow, 'tradeLeg' | 'history' | 'retries'>): DepositRow | null {
+  register(
+    row: Omit<DepositRow, 'tradeLeg' | 'rexLeg' | 'history' | 'retries' | 'rexRetries'>,
+  ): DepositRow | null {
     if (this.bySig.has(row.txSignature)) return null;
     const full: DepositRow = {
       ...row,
       tradeLeg: 'PENDING_SOL_CONFIRM',
-      history: [{ state: 'PENDING_SOL_CONFIRM', atMs: row.blockTimeMs, txHash: row.txSignature }],
+      rexLeg: 'PENDING_SOL_CONFIRM',
+      history: [
+        { leg: 'trade', state: 'PENDING_SOL_CONFIRM', atMs: row.blockTimeMs, txHash: row.txSignature },
+        { leg: 'rex', state: 'PENDING_SOL_CONFIRM', atMs: row.blockTimeMs, txHash: row.txSignature },
+      ],
       retries: 0,
+      rexRetries: 0,
     };
     this.bySig.set(row.txSignature, full);
     return full;
@@ -92,28 +121,45 @@ export class DepositTracker {
     return this.bySig.get(txSignature);
   }
 
-  advance(txSignature: string, to: DepositState, atMs: number, txHash: string | null): DepositRow {
+  advance(txSignature: string, to: TradeLegState, atMs: number, txHash: string | null): DepositRow {
     const row = this.bySig.get(txSignature);
     if (!row) throw new Error('advance: unknown deposit');
     if (!canTransition(row.tradeLeg, to)) {
       throw new Error(`advance: illegal ${row.tradeLeg} → ${to}`);
     }
     row.tradeLeg = to;
-    row.history.push({ state: to, atMs, txHash });
+    row.history.push({ leg: 'trade', state: to, atMs, txHash });
     return row;
   }
 
-  /** A step failed: bump retries; at MAX_RETRIES the deposit goes to ALERT. */
-  recordFailure(txSignature: string, atMs: number): { state: DepositState; nextRetryInMs: number | null } {
+  advanceRex(txSignature: string, to: RexLegState, atMs: number, txHash: string | null): DepositRow {
+    const row = this.bySig.get(txSignature);
+    if (!row) throw new Error('advanceRex: unknown deposit');
+    if (!canTransitionRex(row.rexLeg, to)) {
+      throw new Error(`advanceRex: illegal ${row.rexLeg} → ${to}`);
+    }
+    row.rexLeg = to;
+    row.history.push({ leg: 'rex', state: to, atMs, txHash });
+    return row;
+  }
+
+  /** A step failed on one leg: bump that leg's retries; at MAX_RETRIES the
+   *  LEG (not the whole deposit) parks in ALERT — the other leg proceeds. */
+  recordFailure(
+    txSignature: string,
+    atMs: number,
+    leg: 'trade' | 'rex' = 'trade',
+  ): { state: DepositState; nextRetryInMs: number | null } {
     const row = this.bySig.get(txSignature);
     if (!row) throw new Error('recordFailure: unknown deposit');
-    row.retries += 1;
-    if (row.retries >= MAX_RETRIES) {
-      row.tradeLeg = 'ALERT';
-      row.history.push({ state: 'ALERT', atMs, txHash: null });
+    const retries = leg === 'trade' ? (row.retries += 1) : (row.rexRetries += 1);
+    if (retries >= MAX_RETRIES) {
+      if (leg === 'trade') row.tradeLeg = 'ALERT';
+      else row.rexLeg = 'ALERT';
+      row.history.push({ leg, state: 'ALERT', atMs, txHash: null });
       return { state: 'ALERT', nextRetryInMs: null };
     }
-    return { state: row.tradeLeg, nextRetryInMs: backoffMs(row.retries) };
+    return { state: leg === 'trade' ? row.tradeLeg : row.rexLeg, nextRetryInMs: backoffMs(retries) };
   }
 
   /** §2.2 sub-minimum buffer. Returns the amount to SEND now (0 if still

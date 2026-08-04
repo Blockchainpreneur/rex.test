@@ -54,6 +54,8 @@ export function crystallizeStreamB(
   const pS = scalePrice(priceRex);
   const hS = scalePrice(hwmPrice);
   if (pS <= 0n) throw new Error('crystallizeStreamB: bad price');
+  // profitUsd/feeUsd are DISPLAY/ledger-entry values; Number() may lose ulps
+  // past 2^53 — the charged unitsFee below stays pure bigint and exact.
   const profitUsd = Number(units * (pS - hS)) / (Number(PRICE_SCALE) * Number(REX_BASE));
   if (pS <= hS || units === 0n) {
     return {
@@ -147,8 +149,30 @@ export function crystallizeEpoch(
     }
   }
 
-  // Apply phase — nothing above mutated state.
-  for (const p of planned) p.apply();
+  // Apply phase — nothing above mutated state. §7.6 "transaccional": snapshot
+  // the touched accounts + treasury first and roll back on ANY throw, so a
+  // half-applied epoch (some HWMs advanced, idempotency never marked) can
+  // never double-charge on retry.
+  const touched = new Map<string, { hwmNav: number; hwmRexPrice: number; rexUnits: bigint }>();
+  for (const p of planned) {
+    const u = ledger.user(p.entry.userId);
+    if (!touched.has(p.entry.userId)) {
+      touched.set(p.entry.userId, { hwmNav: u.hwmNav, hwmRexPrice: u.hwmRexPrice, rexUnits: u.rexUnits });
+    }
+  }
+  const treasuryBefore = ledger.treasuryUnits;
+  try {
+    for (const p of planned) p.apply();
+  } catch (e) {
+    for (const [userId, snap] of touched) {
+      const u = ledger.user(userId);
+      u.hwmNav = snap.hwmNav;
+      u.hwmRexPrice = snap.hwmRexPrice;
+      u.rexUnits = snap.rexUnits;
+    }
+    ledger.treasuryUnits = treasuryBefore;
+    throw e;
+  }
 
   const entries = planned.map((p) => p.entry).filter((e) => e.feeUsd > 0 || e.unitsFee > 0n);
   const referrerUsdAggregate = entries

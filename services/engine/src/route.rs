@@ -92,8 +92,28 @@ pub async fn build_copy_tx(
             let Some((pos_state, loss_carry)) = sell_fee_inputs(job, chain, db).await? else {
                 return Ok(Build::NothingHeld);
             };
-            // Chain truth caps the sell; a stale-high mirror sized the job.
-            amount_in = job.amount_in.min(pos_state.qty);
+            // §2.3 fidelity against CHAIN truth: re-derive the proportional
+            // sell from the real position, not the (possibly stale) mirror
+            // that sized the job. Priority exits (sweeps, honeypot, unsub)
+            // sell exactly what they were sized to — clamp only.
+            if job.priority_exit {
+                amount_in = job.amount_in.min(pos_state.qty);
+            } else {
+                let pre = job.fill.leader_pre_qty;
+                let sold = job.fill.leader_token_qty();
+                if pre > 0 {
+                    let full_exit = (sold as u128) * 10_000
+                        >= (pre as u128) * crate::config::FULL_EXIT_BPS as u128;
+                    amount_in = if full_exit {
+                        pos_state.qty
+                    } else {
+                        (((pos_state.qty as u128) * sold as u128) / pre as u128) as u64
+                    };
+                } else {
+                    amount_in = job.amount_in.min(pos_state.qty);
+                }
+                amount_in = amount_in.min(pos_state.qty);
+            }
             if amount_in == 0 {
                 return Ok(Build::NothingHeld);
             }
@@ -172,6 +192,22 @@ async fn sell_fee_inputs(
             PositionState { qty: p.qty, wac: p.wac }
         }
         Ok(None) => {
+            // Nothing held per this read — but if the MIRROR disagrees this
+            // may be replica lag right after a landed buy: re-read once before
+            // trusting None. Only a CONFIRMED double-None zeroes the mirror
+            // and turns the sell vacuous; a recovered read proceeds normally.
+            let mirror_says_held =
+                db.get_position(&owner_s, job.sid, &mint_s)?.is_some_and(|(q, _)| q > 0);
+            if mirror_says_held {
+                if let Ok(Some(p)) = chain.position(&job.vault_owner, job.sid, &job.mint).await {
+                    db.upsert_position(&owner_s, job.sid, &mint_s, p.qty, p.wac)?;
+                    let loss_carry = match chain.subscription(&job.vault_owner, job.sid).await {
+                        Ok(Some(s)) => s.loss_carry,
+                        _ => 0,
+                    };
+                    return Ok(Some((PositionState { qty: p.qty, wac: p.wac }, loss_carry)));
+                }
+            }
             // Authoritative: nothing held on-chain. Zero any ghost mirror row
             // so fanout stops sizing sells from it, and report vacuous.
             if db.get_position(&owner_s, job.sid, &mint_s)?.is_some() {

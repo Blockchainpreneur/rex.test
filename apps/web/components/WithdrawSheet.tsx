@@ -80,7 +80,8 @@ export default function WithdrawSheet({
             <button
               type="button"
               className="chip"
-              onClick={() => setRaw(maxSol.toFixed(3))}
+              // floor to 3dp — toFixed ROUNDS and can exceed maxSol, bricking Max
+              onClick={() => setRaw((Math.floor(maxSol * 1000) / 1000).toFixed(3))}
             >
               Max
             </button>

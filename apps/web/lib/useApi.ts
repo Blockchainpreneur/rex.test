@@ -22,22 +22,28 @@ export function useApi<T>(
   const [data, setData] = useState<T | undefined>(undefined);
   const [error, setError] = useState<Error | undefined>(undefined);
   const [loading, setLoading] = useState<boolean>(key != null);
-  const inflight = useRef(false);
+  // Keyed in-flight guard: a key switch (e.g. wallet A → B) must neither be
+  // blocked by A's pending fetch nor let A's late resolution clobber B's data.
+  const inflightKey = useRef<string | null>(null);
+  const activeKey = useRef<string | null>(key);
+  activeKey.current = key;
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
 
   const revalidate = useCallback(async () => {
-    if (key == null || inflight.current) return;
-    inflight.current = true;
+    if (key == null || inflightKey.current === key) return;
+    inflightKey.current = key;
     try {
       const next = await fetcherRef.current();
+      if (activeKey.current !== key) return; // stale key — drop silently
       setData(next);
       setError(undefined);
     } catch (e) {
+      if (activeKey.current !== key) return;
       setError(e as Error);
     } finally {
-      inflight.current = false;
-      setLoading(false);
+      if (inflightKey.current === key) inflightKey.current = null;
+      if (activeKey.current === key) setLoading(false);
     }
   }, [key]);
 
@@ -47,6 +53,7 @@ export function useApi<T>(
       setLoading(false);
       return;
     }
+    setData(undefined); // never show the previous key's data under a new key
     setLoading(true);
     void revalidate();
     if (refreshMs <= 0) return;

@@ -27,6 +27,11 @@ test('privacy eye masks balance, 24h delta, and trade figures app-wide', async (
   // the latency figure is not money — stays visible
   await expect(card).toContainText('matched 412 ms');
 
+  // the sticky CLAIM bar is money too — masked like everything else
+  // (default fixture has claimableSol 0.42)
+  await expect(page.getByTestId('claim-bar')).toContainText('••••');
+  await expect(page.getByTestId('claim-bar')).not.toContainText('0.42');
+
   // persisted across reload
   await page.reload();
   await expect(page.getByTestId('total-balance')).toContainText('••••');

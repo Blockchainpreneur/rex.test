@@ -33,6 +33,10 @@ const LOOP_SECS: u64 = 30;
 /// Below $1 nothing converts (PRD §2.4); also skip dust lamport legs.
 const MIN_CONVERT_USD: f64 = 1.0;
 const MIN_CONVERT_LAMPORTS: u64 = 1_000_000; // 0.001 SOL
+/// A timed-out conversion may still land while its blockhash stays valid
+/// (~60-90 s). Until this TTL passes we neither rebuild (over-conversion)
+/// nor forget it (under-count if it landed).
+const PENDING_TTL_MS: i64 = 120_000;
 
 pub async fn run_converter(
     chain: Arc<Chain>,
@@ -81,6 +85,47 @@ async fn convert_one(
     owner_s: &str,
     to_convert_usd: f64,
 ) -> Result<()> {
+    // Resolve any conversion that timed out on a previous pass BEFORE building
+    // a new one — the old tx can land late and double-convert otherwise.
+    let kv_pending = format!("pending_convert:{owner_s}");
+    if let Some(raw) = db.kv_get(&kv_pending)? {
+        if !raw.is_empty() {
+            let p: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+            let sig_s = p["sig"].as_str().unwrap_or("").to_string();
+            let usd = p["usd"].as_f64().unwrap_or(0.0);
+            let lam = p["lamports"].as_u64().unwrap_or(0);
+            let at = p["at_ms"].as_i64().unwrap_or(0);
+            if let Ok(sig) = solana_sdk::signature::Signature::from_str(&sig_s) {
+                let sigs = [sig];
+                let landed = chain
+                    .rpc
+                    .once("get_signature_statuses_convert", || {
+                        chain.rpc.client.get_signature_statuses(&sigs)
+                    })
+                    .await
+                    .ok()
+                    .and_then(|r| r.value.into_iter().next().flatten())
+                    .map(|st| st.err.is_none())
+                    .unwrap_or(false);
+                if landed {
+                    db.add_converted_usd(owner_s, usd)?;
+                    db.insert_rex_conversion(owner_s, usd, lam, &sig_s)?;
+                    db.record_event(
+                        "REX_CONVERT",
+                        &serde_json::json!({ "vault": owner_s, "usd": usd, "lamports": lam, "sig": sig_s, "late": true }),
+                    )?;
+                    db.kv_set(&kv_pending, "")?;
+                } else if now_ms() - at < PENDING_TTL_MS {
+                    return Ok(()); // may still land — do not rebuild yet
+                } else {
+                    db.kv_set(&kv_pending, "")?; // blockhash expired; safe to retry
+                }
+            } else {
+                db.kv_set(&kv_pending, "")?;
+            }
+        }
+    }
+
     // Free balance only (I6): lamports − (alloc_total − deployed_total) − min_reserve.
     let Some(vault) = chain.vault(owner).await? else { return Ok(()) };
     let lamports = chain.vault_lamports(owner).await?;
@@ -127,7 +172,17 @@ async fn convert_one(
             info!(vault = %owner_s, usd, lamports = amount, %sig, "REX conversion landed");
             Ok(())
         }
-        SendOutcome::TimedOut => Ok(()), // retry next pass
+        SendOutcome::TimedOut => {
+            // Park the signature: the next pass resolves landed/expired first.
+            let usd = amount as f64 / LAMPORTS_PER_SOL as f64 * chain.cfg.sol_price_usd;
+            let sig = tx.signatures.first().map(|s| s.to_string()).unwrap_or_default();
+            db.kv_set(
+                &kv_pending,
+                &serde_json::json!({ "sig": sig, "usd": usd, "lamports": amount, "at_ms": now_ms() })
+                    .to_string(),
+            )?;
+            Ok(())
+        }
         SendOutcome::Failed(e) => {
             db.record_event(
                 "REX_CONVERT_FAILED",

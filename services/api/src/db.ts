@@ -108,6 +108,8 @@ export class Db {
         wallet TEXT PRIMARY KEY, referrer TEXT, code TEXT UNIQUE, bound_at INTEGER);
       CREATE TABLE IF NOT EXISTS claims(
         id INTEGER PRIMARY KEY AUTOINCREMENT, referrer TEXT, amount INTEGER, sig TEXT, ts INTEGER);
+      CREATE INDEX IF NOT EXISTS idx_referrals_referrer ON referrals(referrer);
+      CREATE INDEX IF NOT EXISTS idx_claims_referrer ON claims(referrer, id);
     `);
   }
 

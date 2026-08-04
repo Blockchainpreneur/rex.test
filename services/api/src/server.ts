@@ -3,6 +3,7 @@
 // referrals / claims / vaults-upsert (see src/db.ts header).
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
+import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
 import { Chain } from './chain.js';
 import { Db } from './db.js';
@@ -22,10 +23,17 @@ async function main(): Promise<void> {
   await app.register(cors, {
     // comma-separated allowlist; deployed web origins (e.g. https://rex.fun)
     // are added via WEB_ORIGINS without touching code.
-    origin: (process.env.WEB_ORIGINS ?? 'http://localhost:3000').split(','),
+    origin: (process.env.WEB_ORIGINS ?? 'http://localhost:3000')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
     methods: ['GET', 'POST'],
   });
   await app.register(websocket);
+  // Per-IP ceiling: /tx/prepare hits the RPC and /leaders//hl fan out to
+  // Hyperliquid — without a limit any anonymous client can burn the quota.
+  // 300/min is ~10× the heaviest legitimate client (10s polling × a few tabs).
+  await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
 
   const db = new Db(DB_ABS_PATH);
   const chain = new Chain();

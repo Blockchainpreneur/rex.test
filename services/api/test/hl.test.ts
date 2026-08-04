@@ -24,6 +24,12 @@ describe('funding split §2.4b', () => {
     expect(creditDelta(1.5, 0)).toBe(0);
     expect(creditDelta(3, 0.5)).toBe(1);
   });
+
+  it('net withdrawals DEBIT the pool — no phantom USDC survives', () => {
+    expect(creditDelta(0, 500)).toBe(-500); // full withdrawal reconciles down
+    expect(creditDelta(400, 500)).toBe(-300); // partial: target 200, credited 500
+    expect(creditDelta(1000, 500.5)).toBe(0); // sub-$1 hysteresis both ways
+  });
 });
 
 describe('applyMirror — shared-balance copy core', () => {

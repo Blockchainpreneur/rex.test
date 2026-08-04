@@ -22,6 +22,7 @@
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@eslint/eslintrc": "^3.3.6",
     "@playwright/test": "^1.49.1",
     "@tailwindcss/postcss": "^4.1.0",
     "@testing-library/react": "^16.1.0",
@@ -29,6 +30,8 @@
     "@types/qrcode": "^1.5.5",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^15.5.22",
     "happy-dom": "^15.11.7",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.7.2",

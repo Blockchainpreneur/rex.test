@@ -12,6 +12,7 @@
 // endpoint serves aggregates (no coins, no addresses) and re-checks redaction.
 import type Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
+import { PublicKey } from '@solana/web3.js';
 import { z } from 'zod';
 import { FUND_SPLIT_HL } from '@rexfun/shared';
 import { hlInfo, loadLeadersConfig, type LeaderCfg } from '../routes/leaders.js';
@@ -33,10 +34,13 @@ export interface MirrorResult {
   executedSz: number; // signed size actually mirrored (0 = skipped)
 }
 
-/** USDC to credit so the pool reaches split × cumulative net deposits. */
+/** Signed USDC delta so the pool tracks split × cumulative net deposits.
+ *  Positive credits new deposits; NEGATIVE debits after net withdrawals so a
+ *  user who pulls the SOL side never keeps phantom USDC marking PnL.
+ *  |delta| < $1 is hysteresis (mirrors the §2.4 REX rule). */
 export function creditDelta(cumNetUsd: number, creditedUsd: number, split = FUND_SPLIT_HL): number {
   const delta = cumNetUsd * split - creditedUsd;
-  return delta >= MIN_CREDIT_USD ? delta : 0;
+  return Math.abs(delta) >= MIN_CREDIT_USD ? delta : 0;
 }
 
 /** Mirror one signed fill into a position under shared-balance margin rules.
@@ -133,14 +137,16 @@ export class HlStore {
 
   creditPools(vaults: { owner: string; cum_net_usd: number }[]): void {
     const get = this.raw.prepare('SELECT credited_usd FROM hl_pool WHERE owner=?');
+    // usdc clamps at 0 on debits (cash already deployed stays as positions);
+    // credited_usd tracks the signed target so reconciliation is exact.
     const ins = this.raw.prepare(
-      'INSERT INTO hl_pool(owner, usdc, credited_usd) VALUES(?,?,?) ' +
-        'ON CONFLICT(owner) DO UPDATE SET usdc=usdc+excluded.usdc, credited_usd=credited_usd+excluded.usdc',
+      'INSERT INTO hl_pool(owner, usdc, credited_usd) VALUES(?,MAX(0,?),?) ' +
+        'ON CONFLICT(owner) DO UPDATE SET usdc=MAX(0, usdc + ?), credited_usd=credited_usd + ?',
     );
     for (const v of vaults) {
       const credited = (get.get(v.owner) as { credited_usd: number } | undefined)?.credited_usd ?? 0;
       const delta = creditDelta(v.cum_net_usd, credited);
-      if (delta > 0) ins.run(v.owner, delta, delta);
+      if (delta !== 0) ins.run(v.owner, delta, delta, delta, delta);
     }
   }
 
@@ -203,10 +209,15 @@ export class HlStore {
   }
 
   vaultsCumNet(): { owner: string; cum_net_usd: number }[] {
-    return this.raw.prepare('SELECT owner, cum_net_usd FROM vaults WHERE cum_net_usd > 0').all() as {
-      owner: string;
-      cum_net_usd: number;
-    }[];
+    // Union with already-credited pools so a vault whose cum_net dropped to 0
+    // (net withdrawal) still reconciles DOWN instead of keeping phantom USDC.
+    return this.raw
+      .prepare(
+        'SELECT owner, cum_net_usd FROM vaults WHERE cum_net_usd > 0 ' +
+          'UNION SELECT p.owner, COALESCE((SELECT cum_net_usd FROM vaults v WHERE v.owner=p.owner), 0) ' +
+          'FROM hl_pool p WHERE p.credited_usd > 0',
+      )
+      .all() as { owner: string; cum_net_usd: number }[];
   }
 }
 
@@ -277,7 +288,19 @@ export function startHlMirror(raw: Database.Database): void {
   const store = new HlStore(raw);
   const leaders = loadLeadersConfig();
   if (leaders.length === 0) return;
-  const tick = () => void passOnce(store, leaders).catch(() => undefined);
+  // Re-entrancy guard: a pass slower than PASS_MS (HL latency × leaders) must
+  // never overlap the next one — overlapping passes read the same cursor and
+  // double-apply every fresh fill into the pools.
+  let running = false;
+  const tick = () => {
+    if (running) return;
+    running = true;
+    void passOnce(store, leaders)
+      .catch(() => undefined)
+      .finally(() => {
+        running = false;
+      });
+  };
   tick();
   setInterval(tick, PASS_MS).unref();
 }
@@ -322,6 +345,11 @@ export function registerHlRoutes(app: FastifyInstance, raw: Database.Database): 
 
   app.get<{ Params: { owner: string } }>('/hl/:owner', async (req, reply) => {
     const owner = req.params.owner;
+    try {
+      new PublicKey(owner); // same 400 guard as every other owner route
+    } catch {
+      return reply.code(400).send({ error: 'invalid owner' });
+    }
     const pool = store.pool(owner);
     if (!pool) {
       return HlPoolSchema.parse({

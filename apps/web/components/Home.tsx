@@ -21,6 +21,7 @@ export default function Home({
   vault,
   leaders,
   trades,
+  tradesLoaded = true,
   balanceBump,
   onOpenSheet,
   onShareTrade,
@@ -29,6 +30,7 @@ export default function Home({
   vault: VaultPublic;
   leaders: LeaderPublic[] | undefined;
   trades: TradePublic[];
+  tradesLoaded?: boolean;
   balanceBump: number;
   onOpenSheet: (s: SheetState) => void;
   onShareTrade: (t: TradePublic) => void;
@@ -37,17 +39,20 @@ export default function Home({
   const { privacy, togglePrivacy, currency, toggleCurrency, solPrice } = useSettings();
 
   const totalSol = lamportsToSol(vault.totalBalanceLamports);
-  const nowS = Math.floor(Date.now() / 1000);
-  const delta24 = useMemo(() => realizedDelta(trades, nowS - DAY), [trades, nowS]);
+  // now captured INSIDE the memo: a bare Date.now() in deps changes every
+  // render and turns the memo into a no-op re-computation.
+  const delta24 = useMemo(() => realizedDelta(trades, Math.floor(Date.now() / 1000) - DAY), [trades]);
+  const sortedLeaders = useMemo(
+    () => [...(leaders ?? [])].sort((a, b) => b.pnlPct.d30 - a.pnlPct.d30), // best monthly return first
+    [leaders],
+  );
 
   return (
     <div className="stagger flex flex-col" style={{ gap: 'var(--gap)' }}>
       {/* header */}
+      {/* no dead controls: the bell returns when notifications exist */}
       <header className="flex items-center justify-between py-2">
         <Brand size={22} />
-        <button type="button" aria-label="Notifications" className="text-2">
-          {Icons.bell(20)}
-        </button>
       </header>
 
       {/* refer & earn — hero banner (user directive 2026-08-03): $10 + 5% of
@@ -155,11 +160,9 @@ export default function Home({
             <p className="t-label">Live strategy metrics are warming up — back in a moment</p>
           </div>
         )}
-        {[...(leaders ?? [])]
-          .sort((a, b) => b.pnlPct.d30 - a.pnlPct.d30) // best monthly return first
-          .map((l) => (
-            <LeaderCard key={l.id} leader={l} />
-          ))}
+        {sortedLeaders.map((l) => (
+          <LeaderCard key={l.id} leader={l} />
+        ))}
         {guest && leaders !== undefined && leaders.length > 0 && (
           <p className="t-label px-1">
             Connect your wallet to copy these strategies — every one is live right now
@@ -170,7 +173,8 @@ export default function Home({
       {/* recent trades — completed only (§6.1) */}
       <section className="mt-2 flex flex-col pb-6" style={{ gap: 'var(--gap)' }}>
         <h2 className="t-section">Recent trades</h2>
-        {trades.length === 0 && (
+        {!tradesLoaded && trades.length === 0 && <CardSkeleton />}
+        {tradesLoaded && trades.length === 0 && (
           <div className="card">
             <p className="t-label">Completed trades appear here once your first copy closes</p>
           </div>

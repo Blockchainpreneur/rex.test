@@ -99,9 +99,9 @@ export default function LeaderCard({ leader }: { leader: LeaderPublic }) {
               type="button"
               role="tab"
               aria-selected={win === w.key}
-              aria-pressed={win === w.key}
               className="chip"
-              style={{ padding: '4px 9px', fontSize: 11 }}
+              // 36px min hit area (mobile touch target) with the compact look
+              style={{ padding: '4px 9px', fontSize: 11, minHeight: 36, minWidth: 36 }}
               data-testid={`leader-${leader.id}-win-${w.label}`}
               onClick={() => setWin(w.key)}
             >

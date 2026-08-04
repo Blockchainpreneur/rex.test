@@ -231,7 +231,10 @@ impl Reconciler {
                         &serde_json::json!({ "vault": owner_s, "lamports": residual, "usd": usd }),
                     )?;
                 }
-            } else if *lamports as i64 >= RESIDUAL_FLOOR && self.db.vault_money(&owner_s)?.map_or(true, |m| m.cum_net_usd == 0.0) {
+            } else if *lamports as i64 >= RESIDUAL_FLOOR
+                && self.db.vault_money(&owner_s)?.map_or(true, |m| m.cum_net_usd == 0.0)
+                && !self.db.has_landed_activity(&owner_s)?
+            {
                 // First sighting of a vault the ledger has never credited:
                 // deposit_init funds rent + reserve + free in ONE owner tx, so
                 // the entire current balance IS the initial net deposit. Without
@@ -342,12 +345,22 @@ impl Reconciler {
         // Referral assert (§5): lifetime_accrued == Σ engine-recorded accruals.
         self.referral_asserts(&vaults).await?;
 
-        // Config.paused resume sweep (A5): leader flat + we still hold → exit.
+        // A5 sweeps — PERIODIC, not edge-triggered: (a) leader flat + we still
+        // hold → priority exit (catches sells lost to any race: pause windows,
+        // buy-not-yet-settled fanout misses, RPC hiccups — retried every pass);
+        // (b) drain sells that were halted while Config.paused.
         let kv = "config_paused_last";
-        let was_paused = self.db.kv_get(kv)?.as_deref() == Some("1");
-        if was_paused && !cfg_acc.paused {
-            info!("Config.paused cleared — running priority-exit resume sweep");
+        if !cfg_acc.paused {
             self.resume_sweep().await?;
+            for (vault, sid, mint, qty) in self.db.take_pending_sells()? {
+                let (Ok(owner), Ok(mint_pk)) = (Pubkey::from_str(&vault), Pubkey::from_str(&mint)) else {
+                    self.db.delete_pending_sell(&vault, sid, &mint)?;
+                    continue;
+                };
+                info!(vault = %vault, sid, mint = %mint, qty, "draining pause-halted sell");
+                self.enqueue_exit(&owner, sid, &mint_pk, qty).await?;
+                self.db.delete_pending_sell(&vault, sid, &mint)?;
+            }
         }
         self.db.kv_set(kv, if cfg_acc.paused { "1" } else { "0" })?;
         Ok(())
@@ -441,7 +454,12 @@ impl Reconciler {
             for pos in self.db.positions_for_owner(&owner_s)? {
                 let Ok(mint) = Pubkey::from_str(&pos.mint) else { continue };
                 let Some(leader) = self.chain.registry.sid_to_leader.get(&pos.sid) else { continue };
-                let leader_qty = self.chain.leader_token_qty(leader, &mint).await.unwrap_or(u64::MAX);
+                // RPC error ≠ "leader holds": skip this position — the sweep
+                // now runs every reconcile pass, so the next pass retries.
+                let leader_qty = match self.chain.leader_token_qty(leader, &mint).await {
+                    Ok(q) => q,
+                    Err(_) => continue,
+                };
                 if leader_qty == 0 && pos.qty > 0 {
                     self.enqueue_exit(&owner, pos.sid, &mint, pos.qty).await?;
                 }

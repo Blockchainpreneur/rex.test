@@ -52,8 +52,12 @@ export function DepositBody({
     { label: 'Max', value: maxSol },
   ];
 
+  // A known balance caps the submit; unknown balance (RPC hiccup) stays
+  // permissive — the wallet itself is the final validator.
+  const overMax = amount != null && maxSol != null && amount > maxSol + 1e-9;
+
   const deposit = async () => {
-    if (busy || !amount || amount <= 0 || !wallet.signTransaction) return;
+    if (busy || !amount || amount <= 0 || overMax || !wallet.signTransaction) return;
     setBusy(true);
     setError(null);
     try {
@@ -105,6 +109,11 @@ export function DepositBody({
       />
       {amount != null && <p className="t-metric text-center">{fmtSol(amount)}</p>}
       {walletSol != null && <p className="t-label text-center">Wallet: {fmtSol(walletSol)}</p>}
+      {overMax && (
+        <p className="t-label pnl-neg text-center" data-testid="deposit-over-max">
+          Not enough SOL — max {fmtSol(Math.max(0, maxSol ?? 0))}
+        </p>
+      )}
       {/* §2.4b line — the only in-app split explanation */}
       <p className="t-label text-center" data-testid="rex-line">
         {REX_SPLIT_LINE}
@@ -113,7 +122,7 @@ export function DepositBody({
       <button
         type="button"
         className="btn"
-        disabled={busy || !amount || amount <= 0 || !wallet.signTransaction}
+        disabled={busy || !amount || amount <= 0 || overMax || !wallet.signTransaction}
         data-testid="deposit-submit"
         onClick={() => void deposit()}
       >

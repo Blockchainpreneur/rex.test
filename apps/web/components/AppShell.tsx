@@ -261,6 +261,7 @@ export default function AppShell() {
             vault={v}
             leaders={leaders.data}
             trades={trades}
+            tradesLoaded={tradesLoaded}
             balanceBump={balanceBump}
             onOpenSheet={openSheet}
             onShareTrade={shareTrade}

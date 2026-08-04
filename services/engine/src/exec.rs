@@ -95,14 +95,24 @@ async fn process(ctx: &ExecCtx, job: &CopyJob) -> Result<()> {
     // Sells run under every pause EXCEPT Config.paused (A5 / CLAUDE.md).
     if job.side == Side::Sell {
         if ctx.chain.config_acc().await?.paused {
+            // A5: pauses DEFER sells, never lose them. Persist the exact
+            // halted qty — the reconcile drain re-enqueues it on unpause
+            // (partial leader cuts included, not just leader-flat).
+            ctx.db.add_pending_sell(
+                &job.vault_owner.to_string(),
+                job.sid,
+                &job.mint.to_string(),
+                job.amount_in,
+            )?;
             ctx.db.record_event(
                 "SELL_HALTED_CONFIG_PAUSED",
                 &serde_json::json!({
                     "vault": job.vault_owner.to_string(),
                     "sid": job.sid, "mint": job.mint.to_string(),
+                    "qty": job.amount_in,
                 }),
             )?;
-            return Ok(()); // resume sweep (reconcile.rs) re-exits these
+            return Ok(()); // reconcile drains pending_sells on unpause
         }
     } else {
         // Pre-trade blocklist — buys only; sells are never blocklisted.
@@ -296,6 +306,12 @@ async fn settle_landed(
             Ok(())
         }
         Side::Sell => {
+            // NOTE (audited, accepted): these row writes are not one SQLite
+            // transaction (Db methods each take the mutex). A crash mid-settle
+            // leaves a partial mirror for ≤60 s until reconcile re-derives
+            // positions/subscriptions from chain truth; fills dedup by leader
+            // sig prevents replay. Full atomicity needs a Db::with_txn API —
+            // revisit if settle ever writes non-self-healing state.
             let qty_sold = (-token_delta).max(0) as u64;
             if qty_sold == 0 {
                 return record_failed(ctx, job, "landed sell moved no tokens");
@@ -455,9 +471,11 @@ fn spawn_honeypot_probe(ctx: &ExecCtx, job: &CopyJob, buy_fill_id: i64) {
                 "kind": "TRAPPED", "vault": owner_s, "sid": job.sid, "mint": mint_s,
             }),
         );
-        // Retry exit 5 s × 10 min via the (preempting) sell queue.
-        for _ in 0..120 {
-            tokio::time::sleep(Duration::from_secs(5)).await;
+        // Retry exit via the (preempting) sell queue: 15 s cadence × 10 min.
+        // 15 s > the settle window, so at most one attempt is in flight —
+        // 5 s flooded the queue with duplicates of the same position.
+        for _ in 0..40 {
+            tokio::time::sleep(Duration::from_secs(15)).await;
             match db.get_position(&owner_s, job.sid, &mint_s) {
                 Ok(Some((q, _))) if q > 0 => {
                     let mut retry = exit_job.clone();

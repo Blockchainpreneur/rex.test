@@ -1,4 +1,8 @@
-// GET /referrals/:owner + POST /referrals/bind — PRD §6.4.
+// GET /referrals/:owner + POST /referrals/bind — PRD §6.4 (devnet product).
+// Devnet enforces first-write-wins + referrer≠self only. The full mainnet
+// anti-abuse gate (shared funding source, on-chain interaction, circularity,
+// 7-day hold — PRD-MAINNET §7.7) lives in src/fund/referrals.ts `checkBind`
+// and MUST be wired here at M6, when funding-source data exists to feed it.
 // Binding is first-ever-connect only: INSERT OR IGNORE, never re-bind. A wallet
 // whose first connect carried no code is permanently referrer-less.
 import type { FastifyInstance } from 'fastify';

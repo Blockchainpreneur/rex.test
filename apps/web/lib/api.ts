@@ -25,6 +25,21 @@ const BEACON_URL =
 let wsBase: string | null = process.env.NEXT_PUBLIC_WS_URL ?? null;
 let beaconAt = 0;
 
+const WS_ALLOWED_SUFFIXES = (process.env.NEXT_PUBLIC_WS_SUFFIXES ?? '.trycloudflare.com,.rex.fun')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+function wsHostAllowed(u: string): boolean {
+  try {
+    const url = new URL(u);
+    if (url.protocol !== 'wss:') return false;
+    return WS_ALLOWED_SUFFIXES.some((s) => url.hostname === s.replace(/^\./, '') || url.hostname.endsWith(s));
+  } catch {
+    return false;
+  }
+}
+
 const isLocalHost = (): boolean =>
   typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname);
 
@@ -48,7 +63,9 @@ async function resolveBeacon(force = false): Promise<void> {
     });
     if (!res.ok) return;
     const j = (await res.json()) as { api?: string; ws?: string };
-    if (typeof j.ws === 'string' && j.ws.startsWith('wss://')) {
+    // Beacon payload is untrusted (gist): only allowlisted tunnel/app hosts
+    // may become the WS base — a hijacked gist must not redirect clients.
+    if (typeof j.ws === 'string' && wsHostAllowed(j.ws)) {
       wsBase = j.ws; // WS goes direct (serverless can't proxy sockets); polling covers if DNS fails
     }
   } catch {

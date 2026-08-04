@@ -133,6 +133,18 @@ export interface MockOpts {
 }
 
 export async function mockApi(page: Page, opts: MockOpts = {}) {
+  // Deterministic Solana RPC: the deposit sheet reads the wallet balance for
+  // its over-max guard — never let specs depend on live devnet (or a 0-SOL
+  // burner disabling submit). getBalance → 5 SOL, everything else → benign.
+  await page.route('**/api.devnet.solana.com/**', async (route) => {
+    const body = route.request().postDataJSON() as { id?: number; method?: string } | null;
+    if (body?.method === 'getBalance') {
+      return route.fulfill({
+        json: { jsonrpc: '2.0', id: body.id ?? 1, result: { context: { slot: 1 }, value: 5_000_000_000 } },
+      });
+    }
+    return route.fulfill({ json: { jsonrpc: '2.0', id: body?.id ?? 1, result: null } });
+  });
   await page.route(`${API}/**`, async (route) => {
     const url = new URL(route.request().url());
     const p = url.pathname;

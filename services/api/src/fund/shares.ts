@@ -45,9 +45,12 @@ export interface DepositCredit {
 }
 
 /**
- * In-memory fund ledger with SERIALIZED mutations (§3.3: simultaneous credits
- * must snapshot NAV atomically — one lock per unified account). Persistence
- * wraps this core; the invariants live here so they are testable in isolation.
+ * In-memory fund ledger. Mutation methods are synchronous (single JS turn),
+ * so they cannot interleave; the §3.3 requirement they do NOT cover is the
+ * read-modify-write across the ASYNC equity fetch. Callers must wrap
+ * fetch-equity + creditDeposit (and plan-withdraw + burn) in `runExclusive`,
+ * which chains an actual promise mutex — the account-level lock the spec
+ * mandates. The sync guard remains as a tripwire for buggy callers.
  */
 export class FundLedger {
   private users = new Map<string, UserAccount>();
@@ -55,6 +58,15 @@ export class FundLedger {
   /** Platform-held units (treasury inventory + stream-B platform fees). */
   treasuryUnits = 0n;
   private locked = false;
+  private chain: Promise<unknown> = Promise.resolve();
+
+  /** §3.3 account lock: serializes the WHOLE deposit/withdraw critical
+   *  section (equity snapshot + mutation) across async boundaries. */
+  runExclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.chain.then(fn, fn);
+    this.chain = next.catch(() => undefined);
+    return next;
+  }
 
   private withLock<T>(fn: () => T): T {
     if (this.locked) throw new Error('fund ledger: concurrent mutation (serialize deposits/withdrawals)');
@@ -86,13 +98,22 @@ export class FundLedger {
     return this.withLock(() => {
       if (!(usdcCredited > 0)) throw new Error('creditDeposit: non-positive credit');
       const nav = navPerShare(equity, this.totalShares);
+      // Wipeout / bad-debt guard: nav ≤ 0 would issue Infinity/negative shares
+      // and destroy the ledger. Issuance halts; ops resolves the fund state.
+      if (!(nav > 0) || !Number.isFinite(nav)) {
+        throw new Error(`creditDeposit: NAV ${nav} <= 0 (fund wipeout) — issuance halted`);
+      }
       const issued = usdcCredited / nav;
       const u = this.user(userId);
-      // Share-weighted HWM entry so a fresh deposit at nav>hwm never owes fees
-      // on ground it did not gain, and never dilutes prior HWM either.
-      u.hwmNav = u.shares + issued > 0
+      // HWM on new deposits: blend share-weighted, but NEVER downward — a
+      // deposit below the crystallized HWM must not re-expose already-taxed
+      // ground (§7.4 anti-double-charge). The cost of the max() is only that
+      // fresh capital deposited below HWM rides fee-free back up to it —
+      // platform-side, bounded, and the defensible direction.
+      const blended = u.shares + issued > 0
         ? (u.hwmNav * u.shares + nav * issued) / (u.shares + issued)
         : nav;
+      u.hwmNav = u.shares > 0 ? Math.max(u.hwmNav, blended) : nav;
       if (u.hwmRexPrice <= 0) u.hwmRexPrice = rexPriceNow;
       u.shares += issued;
       this.totalShares += issued;
@@ -100,27 +121,43 @@ export class FundLedger {
     });
   }
 
-  /** Attribute purchased REX units (§1.4 TWAP output) to the user's ledger. */
+  /** Attribute purchased REX units (§1.4 TWAP output) to the user's ledger.
+   *  Same §7.4 rule as hwmNav: the price HWM NEVER moves down on a purchase —
+   *  DCA-ing below a crystallized HWM must not re-expose taxed ground. */
   creditRexUnits(userId: string, units: bigint, priceUsdPerRex: number): void {
     this.withLock(() => {
       if (units < 0n) throw new Error('creditRexUnits: negative');
       const u = this.user(userId);
-      // Weighted-average the B-stream HWM entry across purchases (price basis).
       const prev = u.rexUnits;
-      u.hwmRexPrice = prev + units > 0n
-        ? (u.hwmRexPrice * Number(prev) + priceUsdPerRex * Number(units)) / Number(prev + units)
-        : priceUsdPerRex;
+      if (prev === 0n) {
+        u.hwmRexPrice = priceUsdPerRex;
+      } else if (priceUsdPerRex > u.hwmRexPrice && prev + units > 0n) {
+        // Blending only ever RAISES the basis (new units bought above HWM
+        // should not be taxed from the old, lower HWM). Number() here is
+        // display-precision only when holdings exceed 2^53 base units; the
+        // blend is monotone up so the failure mode is a slightly LOWER new
+        // HWM within float ulp — never below the previous HWM (clamped).
+        const blended =
+          (u.hwmRexPrice * Number(prev) + priceUsdPerRex * Number(units)) / Number(prev + units);
+        u.hwmRexPrice = Math.max(u.hwmRexPrice, blended);
+      }
       u.rexUnits = prev + units;
     });
   }
 
-  /** §4.1 — burn AFTER fills confirm, with NAV recalculated post-close. */
+  /** §4.1 — burn AFTER fills confirm, with NAV recalculated post-close.
+   *  Burns the EFFECTIVE amount from both the user and the total so
+   *  Σ user.shares === totalShares survives float drift; sub-epsilon
+   *  residue snaps to zero. */
   burnShares(userId: string, shares: number): void {
     this.withLock(() => {
       const u = this.user(userId);
       if (shares > u.shares + 1e-9) throw new Error('burnShares: exceeds holding');
-      u.shares = Math.max(0, u.shares - shares);
-      this.totalShares = Math.max(0, this.totalShares - shares);
+      const effective = Math.min(shares, u.shares);
+      u.shares -= effective;
+      this.totalShares -= effective;
+      if (u.shares < 1e-9) u.shares = 0;
+      if (this.totalShares < 1e-9) this.totalShares = 0;
     });
   }
 
@@ -167,6 +204,9 @@ export function planWithdraw(
   if (freeMarginUsd >= amountUsd) {
     return { amountUsd, fromFreeMargin: amountUsd, reductions: [] };
   }
+  // Explicit wipeout signal (not a generic math error): withdrawals against a
+  // dead book need the ops liquidation path, never a silent bad plan.
+  if (!(equity > 0)) throw new Error('planWithdraw: fund equity <= 0 (wipeout) — ops liquidation required');
   const shortfall = amountUsd - freeMarginUsd;
   const fraction = shortfall / equity;
   if (!(fraction > 0) || fraction > 1) throw new Error('planWithdraw: bad fraction');

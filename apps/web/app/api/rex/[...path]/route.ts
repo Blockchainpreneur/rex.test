@@ -9,6 +9,26 @@ export const dynamic = 'force-dynamic';
 const BEACON =
   'https://gist.githubusercontent.com/Blockchainpreneur/4c4c3bd72135e51918429ba0e41eb715/raw/rex-beacon.json';
 
+// The beacon gist is writable by one GitHub account — treat its payload as
+// UNTRUSTED input. Only hosts on this suffix allowlist may become the
+// upstream; a hijacked gist can rotate tunnels, never exfiltrate to an
+// arbitrary attacker host that could serve malicious sign-this transactions.
+const ALLOWED_SUFFIXES = (process.env.REX_UPSTREAM_SUFFIXES ?? '.trycloudflare.com,.rex.fun')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+function allowedUpstream(u: string): boolean {
+  try {
+    const url = new URL(u);
+    if (url.protocol !== 'https:') return false;
+    const h = url.hostname;
+    return ALLOWED_SUFFIXES.some((s) => h === s.replace(/^\./, '') || h.endsWith(s));
+  } catch {
+    return false;
+  }
+}
+
 let cached: { api: string; at: number } | null = null;
 
 async function upstream(): Promise<string> {
@@ -18,8 +38,8 @@ async function upstream(): Promise<string> {
     signal: AbortSignal.timeout(6_000),
   });
   const j = (await res.json()) as { api?: string };
-  if (typeof j.api !== 'string' || !j.api.startsWith('https://')) {
-    throw new Error('beacon unreadable');
+  if (typeof j.api !== 'string' || !allowedUpstream(j.api)) {
+    throw new Error('beacon unreadable or host not allowlisted');
   }
   cached = { api: j.api, at: Date.now() };
   return j.api;

@@ -61,9 +61,12 @@ export default function WalletTab({
   const [copied, setCopied] = useState(false);
 
   const totalSol = lamportsToSol(vault.totalBalanceLamports);
-  const nowS = Math.floor(Date.now() / 1000);
-  const delta24 = useMemo(() => realizedDelta(trades, nowS - DAY), [trades, nowS]);
-  const spark7d = useMemo(() => realizedSeries(trades, undefined, nowS - 7 * DAY), [trades, nowS]);
+  // now is captured inside each memo — a bare Date.now() in deps defeats memoization
+  const delta24 = useMemo(() => realizedDelta(trades, Math.floor(Date.now() / 1000) - DAY), [trades]);
+  const spark7d = useMemo(
+    () => realizedSeries(trades, undefined, Math.floor(Date.now() / 1000) - 7 * DAY),
+    [trades],
+  );
 
   // daily realized PnL, last 7 calendar days (Apple-Card weekly grammar)
   const { dayVals, dayLabels } = useMemo(() => {
