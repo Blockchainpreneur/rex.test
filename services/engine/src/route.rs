@@ -41,6 +41,10 @@ pub enum Build {
     Built(BuiltTx),
     /// Buy aborted: live quote > leader_fill × 1.03 (PRD §4.3c).
     ChaseAborted,
+    /// Sell with nothing held on-chain (authoritative Ok(None) or qty 0):
+    /// a proportional sell of 0 is vacuous — NOT a skipped sell. The stale
+    /// mirror row (ghost) is zeroed before returning this.
+    NothingHeld,
 }
 
 pub struct BuiltTx {
@@ -64,6 +68,7 @@ pub async fn build_copy_tx(
     cu_multiplier: u64,
 ) -> Result<Build> {
     let pool = chain.pool(&job.mint).await?;
+    let mut amount_in = job.amount_in;
     let (quote_out, min_out, expected_collector, expected_referrer, sol_to_token) = match job.side
     {
         Side::Buy => {
@@ -82,16 +87,22 @@ pub async fn build_copy_tx(
             (out, min_out, 0u64, 0u64, true)
         }
         Side::Sell => {
-            let gross = cp_quote(pool.token_reserve, pool.sol_reserve, job.amount_in);
-            let min_out =
-                gross - (gross as u128 * crate::config::SELL_SLIPPAGE_BPS as u128 / 10_000) as u64;
             // Expected fees re-derived exactly as the program will (§3.3.5):
             // authoritative wac/loss_carry from the chain, mirror as fallback.
-            let (pos_state, loss_carry) =
-                sell_fee_inputs(job, chain, db).await?;
+            let Some((pos_state, loss_carry)) = sell_fee_inputs(job, chain, db).await? else {
+                return Ok(Build::NothingHeld);
+            };
+            // Chain truth caps the sell; a stale-high mirror sized the job.
+            amount_in = job.amount_in.min(pos_state.qty);
+            if amount_in == 0 {
+                return Ok(Build::NothingHeld);
+            }
+            let gross = cp_quote(pool.token_reserve, pool.sol_reserve, amount_in);
+            let min_out =
+                gross - (gross as u128 * crate::config::SELL_SLIPPAGE_BPS as u128 / 10_000) as u64;
             let (_, outcome) = fee::apply_sell(
                 pos_state,
-                job.amount_in,
+                amount_in,
                 gross,
                 loss_carry,
                 job.referrer.is_some(),
@@ -106,11 +117,11 @@ pub async fn build_copy_tx(
     let args = CopyArgs {
         sid: job.sid,
         side: job.side,
-        amount_in: job.amount_in,
+        amount_in,
         min_out,
         expected_collector_fee: expected_collector,
         expected_referrer_fee: expected_referrer,
-        cpi_data: test_amm_swap_data(sol_to_token, job.amount_in, min_out),
+        cpi_data: test_amm_swap_data(sol_to_token, amount_in, min_out),
     };
     let copy_ix = execute_copy_ix(
         &chain.cfg.program_id,
@@ -151,12 +162,25 @@ async fn sell_fee_inputs(
     job: &CopyJob,
     chain: &Chain,
     db: &Db,
-) -> Result<(PositionState, u64)> {
+) -> Result<Option<(PositionState, u64)>> {
     let owner_s = job.vault_owner.to_string();
     let mint_s = job.mint.to_string();
     let pos = match chain.position(&job.vault_owner, job.sid, &job.mint).await {
-        Ok(Some(p)) => PositionState { qty: p.qty, wac: p.wac },
-        _ => {
+        Ok(Some(p)) => {
+            // Keep the mirror honest with chain truth (heals stale-high rows).
+            db.upsert_position(&owner_s, job.sid, &mint_s, p.qty, p.wac)?;
+            PositionState { qty: p.qty, wac: p.wac }
+        }
+        Ok(None) => {
+            // Authoritative: nothing held on-chain. Zero any ghost mirror row
+            // so fanout stops sizing sells from it, and report vacuous.
+            if db.get_position(&owner_s, job.sid, &mint_s)?.is_some() {
+                db.upsert_position(&owner_s, job.sid, &mint_s, 0, 0)?;
+            }
+            return Ok(None);
+        }
+        Err(_) => {
+            // RPC failure only — mirror is the best available estimate.
             let (qty, wac) = db
                 .get_position(&owner_s, job.sid, &mint_s)?
                 .ok_or_else(|| anyhow!("no position (chain or mirror) for sell {owner_s}/{}/{mint_s}", job.sid))?;
@@ -167,7 +191,7 @@ async fn sell_fee_inputs(
         Ok(Some(s)) => s.loss_carry,
         _ => 0,
     };
-    Ok((pos, loss_carry))
+    Ok(Some((pos, loss_carry)))
 }
 
 async fn simulate_units(

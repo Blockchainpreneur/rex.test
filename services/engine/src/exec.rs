@@ -136,6 +136,7 @@ async fn process(ctx: &ExecCtx, job: &CopyJob) -> Result<()> {
     // Attempt 1: build (chase-checked) + 3-slot window.
     let built = match route::build_copy_tx(job, &ctx.chain, &ctx.db, &ctx.executor, &ctx.bhcache, 1).await? {
         Build::ChaseAborted => return record_chase(ctx, job),
+        Build::NothingHeld => return record_nothing_held(ctx, job),
         Build::Built(b) => b,
     };
     match send::send_and_confirm(&ctx.chain.rpc, &built.tx, job.fill.detect_ms, 3).await? {
@@ -150,6 +151,7 @@ async fn process(ctx: &ExecCtx, job: &CopyJob) -> Result<()> {
     // 5 slots total → MISSED, stop — never chase a runner.
     let rebuilt = match route::build_copy_tx(job, &ctx.chain, &ctx.db, &ctx.executor, &ctx.bhcache, 2).await? {
         Build::ChaseAborted => return record_chase(ctx, job),
+        Build::NothingHeld => return record_nothing_held(ctx, job),
         Build::Built(b) => b,
     };
     match send::send_and_confirm(&ctx.chain.rpc, &rebuilt.tx, job.fill.detect_ms, 2).await? {
@@ -170,6 +172,20 @@ fn record_chase(ctx: &ExecCtx, job: &CopyJob) -> Result<()> {
     let mut row = base_row(job, status::MISSED_CHASE);
     row.latency_ms = crate::types::now_ms() - job.fill.detect_ms;
     ctx.db.insert_fill(&row)?;
+    Ok(())
+}
+
+/// Sell with nothing held on-chain (chain-authoritative): vacuous, not
+/// skipped — a proportional sell of 0 tokens is 0. The ghost mirror row was
+/// already zeroed in route.rs, so fanout stops producing these.
+fn record_nothing_held(ctx: &ExecCtx, job: &CopyJob) -> Result<()> {
+    ctx.db.record_event(
+        "SELL_NOTHING_HELD",
+        &serde_json::json!({
+            "vault": job.vault_owner.to_string(), "sid": job.sid,
+            "mint": job.mint.to_string(),
+        }),
+    )?;
     Ok(())
 }
 
