@@ -1,6 +1,6 @@
 # PRD — Rex.fun
 
-**v3.1 · 2026-07-26 · Luis Telleria / Boring Media · Self-contained: this file references no prior version and no external document.**
+**v3.2 · 2026-08-04 (v3.1 2026-07-26) · Luis Telleria / Boring Media · Self-contained: this file references no prior version and no external document.** v3.2 folds in the code as shipped 2026-08-04: fee v2 (§1.1/§1.2/§9b/§11.4), no funding minimums (§2.2/§2.3/§3.1/§6.6), engine sell-safety + converter TTL (§4.5/§4.7/§5), API/web hardening (§6.8/§7).
 
 Wallet-shaped web app. Connect wallet → deposit SOL → allocate to strategies (each = one operator-run wallet executing Luis's quant algos) → every strategy trade mirrored proportionally into the user's vault → fee only on realized profit at close (§1.1 v2: 3000 bps TOTAL; on referred vaults 500 bps of it goes to the referrer) → referrals earn 5% of invitees' profits → deposits auto-split 50% $REX / 50% USDC strategy pool (§2.4b). §10 is the Claude Code run protocol.
 
@@ -46,7 +46,7 @@ Human-in-the-loop steps for a full devnet run: **exactly two — connect the tes
 
 ### 1.1 The only fee — performance, at close
 No fees on: buys, losing sells, deposits, withdrawals, REX conversions/unwinds, claims.
-`fee_bps = 2500` if `vault.referrer` set, else `2000`. Collector gets `3000-bps-total (v2: collector 3000, or 2500 + 500 referrer on referred)` of taxable; referrer the remaining `500 bps`.
+**v2 (user directive 2026-08-04, implemented in program/engine/shared in lockstep):** the user always pays `PERF_BPS = 3000` bps TOTAL on taxable, referred or not. On referred vaults the referrer is paid **from** that total: collector `2500` + referrer `500`. Non-referred: collector `3000`. (v1 history: `2000` collector + `500` referrer *on top* on referred vaults — the invitee-penalty this superseded.)
 
 Per-position state `{qty: u64, wac: u128 ×1e9}` (pure cost average). Per-subscription `loss_carry: u64`.
 ```
@@ -54,17 +54,18 @@ BUY  q for N:  wac = floor((qty*wac + N*1e9)/(qty+q)); qty += q
 SELL q, gross P:
   realized = P − floor(q*wac/1e9)                          // signed
   if realized > 0:
-      taxable      = max(0, realized − loss_carry)
-      to_collector = floor(taxable*2000/10_000)
-      to_referrer  = referrer ? floor(taxable*500/10_000) : 0
-      loss_carry  −= min(loss_carry, realized)
+      taxable       = max(0, realized − loss_carry)
+      collector_bps = referrer ? 2500 : 3000               // v2: referral FROM the total
+      to_collector  = floor(taxable*collector_bps/10_000)
+      to_referrer   = referrer ? floor(taxable*500/10_000) : 0
+      loss_carry   −= min(loss_carry, realized)
   else: to_collector = to_referrer = 0; loss_carry += (−realized)
   user_credit = P − to_collector − to_referrer             // dust → user (A7)
 ```
 Netting: across mints within a subscription; never across strategies/users; survives position closes; forfeited at unsubscribe (sheet discloses "loss credit: X SOL").
 
 ### 1.2 Test vectors (verbatim in `tests/invariants/vectors.rs`)
-Referred, 1 SOL alloc: T1 buy 0.4 → sell gross 0.3 ⇒ realized −0.1, carry 0.1, fees 0. T2 buy 0.5 → sell gross 1.1 ⇒ realized 0.6, taxable 0.5, collector 0.100, referrer 0.025, user_credit 0.975, carry 0. Non-referred same path: collector 0.100, referrer 0, credit 1.000. Third: T3 sell realized 0.05 with carry 0.1 ⇒ fees 0, carry 0.05 (A8 case).
+Referred, 1 SOL alloc (fee v2 numbers, 2026-08-04 — `tests/invariants/tests/vectors.rs` is the source of truth): T1 buy 0.4 → sell gross 0.3 ⇒ realized −0.1, carry 0.1, fees 0. T2 buy 0.5 → sell gross 1.1 ⇒ realized 0.6, taxable 0.5, collector 0.125, referrer 0.025, user_credit 0.950, carry 0. Non-referred same path: collector 0.150, referrer 0, credit 0.950. Third: T3 sell realized 0.05 with carry 0.1 ⇒ fees 0, carry 0.05 (A8 case). (v1 vectors — collector 0.100/credit 0.975 referred, credit 1.000 non-referred — retired with the v2 fee.)
 
 ### 1.3 Invariants I1–I8 (proptest 10⁵ cases, M1)
 I1 `user_credit + to_collector + to_referrer == P` every sell.
@@ -88,12 +89,15 @@ In-app/marketing fee copy, verbatim and only: **"Variable performance fee on pro
 **Risk bands (rendered verbatim under "What do risk levels mean?"):** Low = target max DD ≤15% (30d), position ≤10% of strategy equity · Medium = DD ≤35%, pos ≤25% · High = uncapped DD, pos ≤50%. Operator declarations, verified monthly; two band breaches in 90 d → re-label.
 
 ### 2.2 Subscriptions
-`Subscription["sub", vault, sid]{ allocation, deployed, loss_carry, active, exit_requested }`. Min allocation 0.25 SOL; Σ allocations ≤ free SOL at subscribe. Allocation increases apply to new entries only (UI: "New funds join on the strategy's next entry"). Unsubscribe = `request_exit` + deactivate: buys stop instantly; engine market-sells every open position ≤5 s via `execute_copy` (normal fee math, zero further signatures, nothing revealed — A4). **No per-position user actions exist anywhere; bulk exit per strategy is the only escape hatch (intended consequence of hidden positions).**
+`Subscription["sub", vault, sid]{ allocation, deployed, loss_carry, active, exit_requested }`. Min allocation **0.001 SOL** (2026-08-04 user directive "no funding minimums", tester wallets; was 0.25 — negative test now gates below the new floor); Σ allocations ≤ free SOL at subscribe. Allocation increases apply to new entries only (UI: "New funds join on the strategy's next entry"). Unsubscribe = `request_exit` + deactivate: buys stop instantly; engine market-sells every open position ≤5 s via `execute_copy` (normal fee math, zero further signatures, nothing revealed — A4). **No per-position user actions exist anywhere; bulk exit per strategy is the only escape hatch (intended consequence of hidden positions).**
 
 ### 2.3 Sizing — one immutable mode
 ```
 ratio_i  = allocation_i / leader_equity_at_fill      // leader equity cached 10 s
-buy_i    = leader_notional × ratio_i                 // skip < 0.02 SOL → SKIP_DUST
+buy_i    = leader_notional × ratio_i                 // skip < dust floor → SKIP_DUST
+                                                     // floor env DUST_FLOOR_LAMPORTS,
+                                                     // default 0.02 SOL (devnet .env.local
+                                                     // 0.001 — no-minimums, 2026-08-04)
 sell_q_i = user_qty_i × leader_sell_q / leader_pre_q // leader exit ≥98% → sell 100%
 ```
 Sells never skipped/scaled/floored/deprioritized. Per-strategy risk caps are system parameters, not user settings. User controls, total: deposit, withdraw, allocation, subscription toggle, claim, share-card setting.
@@ -133,7 +137,7 @@ Deposits remain SOL-only. Every deposit auto-splits **50/50**:
 |---|---|---|
 | `Config` | `["config"]` | admin, fee_collector, rex_mint, paused |
 | `Strategy` | `["strategy", id]` | §2.1 |
-| `Vault` | `["vault", owner]` | owner, referrer Option, bump, min_reserve = 0.05 SOL, daily_cap (default 3 × alloc_total / UTC day), daily_used, day_epoch, alloc_total, deployed_total, paused |
+| `Vault` | `["vault", owner]` | owner, referrer Option, bump, min_reserve = 0.01 SOL (2026-08-04, was 0.05 — rent buffer only, no funding minimum), daily_cap (default 3 × alloc_total / UTC day), daily_used, day_epoch, alloc_total, deployed_total, paused |
 | `Subscription` | `["sub", vault, sid]` | §2.2 |
 | `Position` | `["pos", sub, mint]` | mint, qty u64, wac u128 ×1e9 |
 | `Referral` | `["ref", referrer]` | accrued (claimable), lifetime_accrued, claimed |
@@ -187,13 +191,14 @@ Same-pool first: leader's pool is in the tx account keys → direct CPI ix. Fall
 v0 tx; CU limit = sim × 1.2 cap 400k; CU price = p75 `getRecentPrioritizationFees`, floors 100k µlam buys / 250k sells; blockhash cache 400 ms.
 
 ### 4.5 Guards & failure
-`min_out`: buys quote × (1 − 200 bps), sells × (1 − 500 bps). Not landed in 3 slots → rebuild once CU×2, re-check chase; 5 slots → `MISSED`, stop — never chase a runner. Post-buy honeypot probe (async): simulate full exit; fail → `TRAPPED`, retry exit 5 s × 10 min, ops alert (never user-visible).
+`min_out`: buys quote × (1 − 200 bps), sells × (1 − 500 bps). Not landed in 3 slots → rebuild once CU×2, re-check chase; 5 slots → `MISSED`, stop — never chase a runner. Post-buy honeypot probe (async): simulate full exit; fail → `TRAPPED`, retry exit via the preempting sell queue **15 s × 40 (~10 min)** (2026-08-04: 15 s > the settle window so at most one attempt is in flight — the original 5 s cadence flooded the queue with duplicates), ops alert (never user-visible).
+**Sells are never lost** (2026-08-04, `route.rs`/`exec.rs`): the chain Position is authoritative — `Ok(None)` is re-read once, and a confirmed double-None makes the sell vacuous (`SELL_NOTHING_HELD`, ghost mirror row zeroed; selling 0 is 0, not a skipped sell) with the sell qty clamped to the real on-chain qty; on RPC **error** the engine sells from the mirror estimate instead of dropping the sell ("sells are never skipped" beats mirror precision). Sells arriving while `Config.paused` are **deferred, never dropped**: persisted to `pending_sells` (exact halted qty, partial leader cuts included) and drained by the reconcile sweep on unpause (§5).
 
 ### 4.6 Landing
 Devnet: plain RPC send, `skipPreflight true, maxRetries 0`, self-rebroadcast 200 ms × 3 slots. Mainnet: staked sender + Jito fallback. Sign once; identical bytes both paths; signature dedup ⇒ no double-fill.
 
 ### 4.7 `rex_converter` job
-On deposit-confirmed: apply §2.4; route via Jupiter (mainnet) / test_amm (devnet); log `REX_CONVERT{usd, lamports, sig}` to `events` — ops-only.
+On deposit-confirmed: apply §2.4/§2.4b; route via Jupiter (mainnet) / test_amm (devnet); log `REX_CONVERT{usd, lamports, sig}` to `events` — ops-only. A timed-out conversion parks its signature and is **resolved before any rebuild** (`PENDING_TTL` 120 s ≈ blockhash validity, 2026-08-04): landed-late → credited; expired → safe to retry — neither over-converts nor under-counts.
 
 ### 4.8 Latency budget (leader broadcast → copies submitted)
 Geyser notify 220/450 ms (p50/p95) · extract 3/8 · size+scale n=200 4/10 · build+sign 12/30 · submit 15/40 ⇒ **~254/~538 ms**. Landing target ≥90% ≤ leader_slot+3. Devnet (public RPC ws): latency budget informational only.
@@ -204,7 +209,9 @@ Geyser notify 220/450 ms (p50/p95) · extract 3/8 · size+scale n=200 4/10 · bu
 ---
 
 ## 5. Ledger & reconciliation
-On-chain PDAs are truth; DB mirrors for UI. Per active vault every 60 s: fetch lamports + ATAs + Positions + Subscriptions + Referrals → diff → mismatch: overwrite DB + `LEDGER_DIVERGENCE` alert. Orphan ATA (balance > 0, no Position) → rebuild basis from tx history, repair. Asserts: I4 counts; `Referral.accrued == Σaccruals − claimed`. On `Config.paused` resume: priority-exit sweep for positions whose leader exited during the halt (A5).
+On-chain PDAs are truth; DB mirrors for UI. Per active vault every 60 s: fetch lamports + ATAs + Positions + Subscriptions + Referrals → diff → mismatch: overwrite DB + `LEDGER_DIVERGENCE` alert. Orphan ATA (balance > 0, no Position) → rebuild basis from tx history, repair. Asserts: I4 counts; `Referral.accrued == Σaccruals − claimed`.
+**A5 sweeps are periodic, not edge-triggered** (2026-08-04): every unpaused pass runs (a) the leader-flat priority-exit sweep — leader flat + we still hold → exit; catches sells lost to ANY race (pause windows, fan-out misses, RPC hiccups), sizing bulk exits from CHAIN `all_positions` and repairing stale mirror rows in the same pass — and (b) the `pending_sells` drain: sells halted under `Config.paused` were persisted with their exact qty and re-enqueue here on unpause.
+**First sighting of a never-credited vault** (2026-08-04 root fix): `deposit_init` funds rent + reserve + free in one owner tx, so the initial net deposit is reconstructed as `lamports − landed_flow_since(0) + rex_lamports_since(0)` and credited to `cum_net_usd` once — guarded on `cum_net_usd == 0` **and** no prior `DEPOSIT_DETECTED` event (`has_deposit_event`, which replaced the earlier landed-activity check), so a kv wipe can never double-count. Without this, every new user's first deposit missed the §2.4b split.
 
 ---
 
@@ -248,10 +255,16 @@ on first pointerdown of the session:
 Once per day. Settings toggle `Daily share card`, default ON.
 
 ### 6.6 Onboarding — 4 taps
-Connect → deposit chip 1/5/10/Max (one signature incl. `init_vault`; sheet line: "Amounts over $750 are auto-secured in $REX" — no further in-app explanation) → strategy list (7D · Win rate · Risk; last 5 completed trades stream under each card) → allocate + toggle ON, fee line §1.4 above the toggle. Empty states instruct ("Deposit SOL to start copying"), never mood.
+Connect → deposit chip **0.1/0.5/1/Max + free custom input** (2026-08-04, tester wallets; was 1/5/10/Max) (one signature incl. `init_vault`; sheet line = `REX_SPLIT_LINE` verbatim per §2.4b — the "$750 auto-secured" line retired with the threshold — no further in-app explanation) → strategy list (7D · Win rate · Risk; last 5 completed trades stream under each card) → allocate + toggle ON, fee line §1.4 above the toggle. Empty states instruct ("Deposit SOL to start copying"), never mood.
 
 ### 6.7 Landing = reference left panel 1:1
 `Smart wallet. Smarter trading.` (second clause accent). Rows: **Copy, exactly** — same token, same side, same second, sized to your allocation · **Millisecond matching** — median match time published live, not claimed · **Non-custodial** — only you can withdraw; the engine can trade your vault, never empty it (true per §3; pull the line if architecture changes) · **Performance-only pricing** — §1.4 line verbatim. Trust strip `On-chain by Solana`; audit badge only after M6 audit exists.
+
+### 6.8 Web hardening (2026-08-04 deep-audit round; all shipped)
+- `useApi` staleness guard: generation counter + `activeKey` ref — a response for a superseded key or generation is dropped silently; no cross-owner/tab data bleed.
+- Runtime API/WS resolution via the beacon gist is **untrusted input**: upstream hosts must match a suffix allowlist (`.trycloudflare.com`, `.rex.fun`; env-overridable `REX_UPSTREAM_SUFFIXES` / `NEXT_PUBLIC_WS_SUFFIXES`) on both the proxy route and the WS client — a poisoned beacon cannot redirect traffic.
+- Privacy eye masks **app-wide including the sticky CLAIM bar** (§6.1 "masks app-wide" now explicit in `ClaimBar`).
+- PWA: real icons 192/512 + maskable + iOS meta; pinch-zoom restored; 36px tab targets; trades skeleton (no spinner).
 
 ---
 
@@ -259,7 +272,9 @@ Connect → deposit chip 1/5/10/Max (one signature incl. `init_vault`; sheet lin
 
 **DB** (devnet default: local SQLite, identical schema; Supabase when env present; RLS: users read own rows): `strategies` · `vaults(owner, pda, referrer, converted_usd)` · `subscriptions` · `positions_mirror` (server-only table — never exposed) · `fills(leader_sig, vault, sid, mint, side, leader_fill, our_fill, latency_ms, fidelity_bps, to_collector, to_referrer, sig, slot_delta, status)` · `completed_trades` (view: paired entry/exit, pnl_pct, duration) · `referrals(wallet, referrer, code, bound_at)` · `claims` · `rex_conversions` (ops-only) · `strategy_metrics_daily` · `events`.
 **API (Fastify):** `GET /strategies` · `GET /vault/:owner` (free, deployed aggregate, realized PnL, REX-inclusive total — **no mint-level open data, no REX fields**) · `GET /activity/:owner?cursor` (completed only) · `GET /referrals/:owner` · `WS /stream/:owner` (completed trades, balance steps, claim updates) · `POST /tx/prepare` kinds: `deposit_init, withdraw, withdraw_with_unwind, subscribe, set_allocation, unsubscribe, claim` (server composes; never holds user keys). S9 asserts at schema level: response types cannot represent open positions or REX.
-**Env (names only; values never in repo or sessions):** `NETWORK=devnet|mainnet` (+`MAINNET_CONFIRM=1`), `RPC_HTTP_URL, RPC_WS_URL, GEYSER_GRPC_URL, GEYSER_TOKEN, JUP_API_KEY`(mainnet), `SENDER_URL, EXECUTOR_KEY` (devnet: local keyfile path; mainnet: KMS ARN — A13), `FEE_COLLECTOR_PUBKEY, REX_MINT, PROGRAM_ID, TEST_AMM_ID, DB_PATH, SUPABASE_URL, SUPABASE_SERVICE_ROLE, REDIS_URL, COPY_CAP_USD=750, PERF_BPS=2000, REFERRAL_BPS=500, POOL_DEPTH_SOL`.
+API hardening (2026-08-04): global rate limit **300 req/min** (~10× the heaviest legitimate client); sqlite indexes `idx_referrals_referrer` + `idx_claims_referrer`; referral code generation retries the `UNIQUE(code)` insert race with longer codes (8 → 10 → 12-char schema cap); mirror-loop re-entrancy guard; `/hl/:owner` pubkey-shape guard on top of the leader-address redaction guard (§2.4b).
+**Env (names only; values never in repo or sessions):** `NETWORK=devnet|mainnet` (+`MAINNET_CONFIRM=1`), `RPC_HTTP_URL, RPC_WS_URL, GEYSER_GRPC_URL, GEYSER_TOKEN, JUP_API_KEY`(mainnet), `SENDER_URL, EXECUTOR_KEY` (devnet: local keyfile path; mainnet: KMS ARN — A13), `FEE_COLLECTOR_PUBKEY, REX_MINT, PROGRAM_ID, TEST_AMM_ID, DB_PATH, SUPABASE_URL, SUPABASE_SERVICE_ROLE, REDIS_URL, COPY_CAP_USD=750, REX_SPLIT_BPS=5000` (§2.4b), `DUST_FLOOR_LAMPORTS` (engine buy dust floor, default 0.02 SOL), `POOL_DEPTH_SOL`.
+Fee bps evolution (2026-08-04): the **API takes no fee bps from env by design** — it mirrors the on-chain program via `@rexfun/shared` constants (`PERF_BPS=3000`, `REFERRAL_BPS=500`); an env override would silently desync the preview from what the program charges. The engine still reads `PERF_BPS`/`REFERRAL_BPS` (defaults 3000/500) only to pre-derive the `execute_copy` fee args, which the program re-derives and `require!`s on-chain — the env values must mirror the program constants. (The old `PERF_BPS=2000` env default was v1.)
 
 ---
 
@@ -281,7 +296,7 @@ Connect → deposit chip 1/5/10/Max (one signature incl. `init_vault`; sheet lin
 ## 9. Risk & compliance
 **Blocklist (pre-trade, <1 ms):** Token-2022 TransferHook/TransferFeeConfig/PermanentDelegate → reject · freeze authority non-null → reject unless allowlisted · pool liquidity < 10 SOL → reject · mint age < 30 s → reject + operator alert (a strategy buying <30 s mints is a strategy bug).
 **Operational:** `Config.paused` kill switch (only control that halts sells; resume sweep §5) · vault/sub/strategy pauses (buys only) · daily_cap · multisig executor revoke.
-**Flags (decided by Luis, recorded once):** (a) rates absent in-app but public on-chain — exact rates required in ToS; (b) referred users pay 25% vs 20% — invitee-penalty; flat-20 alternative = `PERF_BPS 1500` on referred vaults, §11; (c) routing overflow into the operator's own token = conflict-of-interest disclosure for the same ToS.
+**Flags (decided by Luis, recorded once):** (a) rates absent in-app but public on-chain — exact rates required in ToS; (b) **RESOLVED 2026-08-04 (fee v2, §1.1):** every user pays the same 30% total; the referrer's 5% is paid FROM it — no invitee penalty exists anymore (historical flag: v1 charged referred users 25% vs 20%); (c) routing overflow into the operator's own token = conflict-of-interest disclosure for the same ToS.
 
 ---
 
@@ -334,7 +349,8 @@ Per milestone:
 M5.5 matrix (devnet, scripted):
   S1 non-referred lifecycle deposit→copies→withdraw · S2 referred lifecycle
   incl. claim, lamport-exact · S3 $1,500 deposit → REX ≤60 s, balance math ·
-  S4 §1.2 vectors end-to-end · S5 20/25 split exact on-chain · S6 withdraw-
+  S4 §1.2 vectors end-to-end · S5 fee split exact on-chain (v2: 25/5 of 30
+  total, 2026-08-04; was 20/25) · S6 withdraw-
   with-unwind one signature · S7 unsubscribe → engine bulk exit ≤5 s, no
   extra signatures · S8 daily image: fires once, right trade, right QR ·
   S9 zero mint-level-open/REX bytes in any API/WS payload (schema assert;
@@ -355,7 +371,7 @@ M5.5 matrix (devnet, scripted):
 1. Real `FEE_COLLECTOR` pubkey (devnet: `collector_dev`).
 2. Real strategy wallets + names + bands + `max_aum` from their 90d liquidity profiles (devnet: 3 synth strategies).
 3. Real REX routing venue check — bonding curve vs PumpSwap migration state of `CmQJ…pump` (devnet: REXdev pool).
-4. Referral economics decision: 25% invitee total (current) vs flat-20 (`PERF_BPS 1500` on referred). One constant; decide before M6, not M3.5 — devnet tests parameterize both.
+4. ~~Referral economics decision~~ **RESOLVED 2026-08-04 (fee v2, §1.1 + PRD-MAINNET reconciliation): 30% total for everyone, referred split 25/5 FROM the total.** Implemented in program/engine/shared; vectors + invariants green. (Historical options: 25% invitee total vs flat-20.)
 5. ToS with exact rates + REX conflict disclosure; legal opinion (§9).
 6. Mainnet infra values: Geyser, sender, KMS, Jito region (colocate per §4.8).
 7. Upgrade authority end-state: multisig + timelock (recommended) vs burn — post-audit.

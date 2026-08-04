@@ -14,12 +14,31 @@ sigue siendo el harness de test y NO se toca por esta spec.
 | Referral | 5% del total, acumula en PDA por sell | 5% del total, ledger interno por epoch, binding en primer fondeo ACTIVE |
 | Split REX | 50% engine converter devnet | 50% TWAP Jupiter v6 contra pool PumpSwap real ($27K liquidez — regla 0.5%/tramo) |
 | PRD.md §11.4 | pendiente | **RESUELTO**: 30% total, 25/5 referido (fee v2 ya implementado en program/engine/shared) |
+| HWM §3.5/§7.4 "`hwm_entrada` por depósito, no global" | n/a (fee on-chain por trade) | **CUMPLIDO 2026-08-04 — implementación POR LOTE** (antes descrito/persistido como escalar por user): corriente A `Lot {shares, hwmNav}[]`, corriente B `UnitLot {units, hwmPrice}[]` en `shares.ts`; cada depósito/compra abre su lote con su mark de entrada; `crystallizeEpoch` corre los kernels §7.4 por lote (`crystallizeLotsA/B`) y mergea los lotes que quedan en el mark nuevo. Un HWM escalar por user era incorrecto en ambas direcciones: blend-down re-cobra suelo ya cristalizado, clamp-up deja capital nuevo bajo el mark sin fee. Nota: el schema §7.8 (verbatim) aún declara `users.hwm_nav`/`hwm_precio_rex` escalares — la persistencia mainnet necesita tabla de lotes (decisión de schema pendiente). |
 
 **Núcleo implementado y testeado** (2026-08-04, `services/api/src/fund/`): shares/NAV (§3),
 fees dual-stream HWM (§3.5/§7.4), referrals (§7), TWAP planner (§1.3/§4.3), máquinas de estado
 depósito/withdraw (§2.2/§4.1), motor posición-objetivo (§3.4). Todo lógica pura + vitest;
 las integraciones live (Jupiter/CCTP/HL API/HD wallet) quedan detrás de NETWORK=mainnet +
 MAINNET_CONFIRM=1 y los blockers user-only de abajo.
+
+**Hardening deep-audit rounds 1-4** (2026-08-04, `@73d64a0` + `@8084d8e` — todo en el núcleo
+`fund/`; 3 rondas de verificación adversarial, ronda 4 CLEAN; gates api 155/155):
+- HWMs **por lote** en ambas corrientes (fila nueva de la tabla): `crystallizeLotsA/B` cobran
+  cada lote sobre SU propio gap y lo re-marcan; el split §7.5 del referidor se toma UNA vez
+  sobre el fee total (5/30 exacto en bigint, plataforma = resto) para no perder dust por
+  flooring por-lote.
+- `crystallizeEpoch` **transaccional de verdad** (§7.6): fase de cómputo sin mutación + fase
+  apply con snapshot deep-copy de cuentas tocadas + treasury y **rollback completo en cualquier
+  throw** — jamás media población con HWM avanzado sin idempotencia marcada.
+- `FundLedger.runExclusive`: mutex real (promise chain) que serializa snapshot-de-equity +
+  mutación a través del await (el guard síncrono queda de tripwire); guard de wipeout
+  (NAV ≤ 0 ⇒ emisión detenida, `planWithdraw` con equity ≤ 0 ⇒ ruta ops).
+- `transferUnits('toUser')` sobre cuenta drenada **exige `priceUsdPerRex`** (mark de entrada del
+  lote nuevo; un default 0 cobraría 30% de TODO el valor al epoch siguiente).
+- FSM de depósito **de dos legs** (trade/rex) con estados terminales inmutables en
+  `recordFailure` (un leg SETTLED/ACTIVE/ALERT nunca se reintenta ni degrada; el otro leg
+  avanza solo); `WithdrawQueue` con lock global estrictamente secuencial (§4.1).
 
 **Blockers user-only antes del primer depósito real:**
 1. Legal (§6.2) — la combinación es un fondo de inversión en la mayoría de jurisdicciones.
