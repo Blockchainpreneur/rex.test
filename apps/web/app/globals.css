@@ -10,9 +10,9 @@
   --border-strong: rgba(0, 0, 0, 0.1);
   --text-1: #0a0a0a;
   --text-2: #6b6b70;
-  --positive: #16a34a; /* accent = positive */
+  --positive: #4d7c0f; /* accent = positive — lime family, AA on light */
   --negative: #dc2626;
-  --accent: #16a34a;
+  --accent: #4d7c0f;
 
   /* liquid glass — translucency, specular edge, depth */
   --glass: color-mix(in srgb, #f7f8f8 62%, transparent);
@@ -22,14 +22,15 @@
   --specular: rgba(255, 255, 255, 0.85);
   --edge-hi: rgba(255, 255, 255, 0.95);
   --edge-lo: rgba(0, 0, 0, 0.09);
-  --edge-tint: rgba(168, 85, 247, 0.2);
+  --edge-tint: rgba(101, 163, 13, 0.18);
   --shadow-card: 0 1px 2px rgba(10, 10, 10, 0.03), 0 12px 32px -14px rgba(10, 10, 10, 0.14);
   --shadow-float: 0 2px 4px rgba(10, 10, 10, 0.05), 0 20px 48px -16px rgba(10, 10, 10, 0.22);
   --lens: rgba(10, 10, 10, 0.055);
 
-  --r-card: 16px;
-  --r-tile: 14px;
-  --r-avatar: 12px;
+  /* reference grammar: big soft radii, circular avatars */
+  --r-card: 24px;
+  --r-tile: 18px;
+  --r-avatar: 999px;
   --r-pill: 999px;
   --gutter: 16px;
   --gap: 12px;
@@ -43,25 +44,27 @@
 }
 
 [data-theme='dark'] {
-  --bg: #08070a;
-  --surface: #141317;
-  --surface-2: #1a191f;
-  --border: rgba(255, 255, 255, 0.06);
-  --border-strong: rgba(255, 255, 255, 0.11);
-  --text-1: #ffffff;
-  --text-2: #8a8a90;
-  --positive: #22c55e;
-  --negative: #ef4444;
-  --accent: #22c55e;
+  /* olive-black stage + chartreuse accent — the parent app's exact register */
+  --bg: #0c0d06;
+  --surface: #12130a;
+  --surface-2: #1a1b10;
+  --border: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.12);
+  --text-1: #f5f6f0;
+  --text-2: #90927f;
+  --positive: #c6e94a;
+  --negative: #e5695c;
+  --accent: #c6e94a;
 
-  --glass: color-mix(in srgb, #141317 62%, transparent);
-  --glass-2: color-mix(in srgb, #1a191f 55%, transparent);
-  --glass-heavy: color-mix(in srgb, #0f0e12 80%, transparent);
-  --glass-sheet: color-mix(in srgb, #100f13 97%, transparent);
-  --specular: rgba(255, 255, 255, 0.12);
-  --edge-hi: rgba(255, 255, 255, 0.32);
-  --edge-lo: rgba(255, 255, 255, 0.05);
-  --edge-tint: rgba(168, 85, 247, 0.26);
+  /* cards read as SOLID near-black slabs (parent app), not translucent panes */
+  --glass: color-mix(in srgb, #101107 88%, transparent);
+  --glass-2: color-mix(in srgb, #1c1d11 82%, transparent);
+  --glass-heavy: color-mix(in srgb, #101107 90%, transparent);
+  --glass-sheet: color-mix(in srgb, #12130b 97%, transparent);
+  --specular: rgba(255, 255, 255, 0.09);
+  --edge-hi: rgba(255, 255, 255, 0.2);
+  --edge-lo: rgba(255, 255, 255, 0.04);
+  --edge-tint: rgba(198, 233, 74, 0.18);
   --shadow-card: 0 1px 0 rgba(0, 0, 0, 0.2), 0 16px 40px -16px rgba(0, 0, 0, 0.55);
   --shadow-float: 0 2px 6px rgba(0, 0, 0, 0.3), 0 24px 64px -16px rgba(0, 0, 0, 0.7);
   --lens: rgba(255, 255, 255, 0.09);
@@ -79,9 +82,9 @@ html {
 body {
   background: var(--bg);
   color: var(--text-1);
-  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  /* Manrope — the parent app's rounded grotesque register */
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   font-variant-numeric: tabular-nums; /* ALL numerals tabular (§6.0) */
-  font-feature-settings: 'cv11'; /* single-storey a — Inter's distinctive cut */
   -webkit-font-smoothing: antialiased;
   overscroll-behavior-y: none;
 }
@@ -94,17 +97,16 @@ body::before {
   inset: 0;
   z-index: -1;
   pointer-events: none;
+  /* single olive aurora crowning the page — the parent app's stage light */
   background:
-    radial-gradient(720px 520px at 88% -12%, rgba(168, 85, 247, 0.17), transparent 58%),
-    radial-gradient(600px 560px at -16% 30%, rgba(255, 61, 138, 0.1), transparent 55%),
-    radial-gradient(780px 640px at 55% 116%, rgba(79, 125, 255, 0.13), transparent 60%),
-    radial-gradient(400px 300px at 50% 42%, rgba(138, 84, 255, 0.07), transparent 70%);
+    radial-gradient(110% 44% at 50% -6%, rgba(114, 126, 34, 0.52), transparent 64%),
+    radial-gradient(56% 26% at 80% 2%, rgba(160, 178, 52, 0.24), transparent 72%),
+    radial-gradient(90% 32% at 50% 116%, rgba(114, 126, 34, 0.1), transparent 62%);
 }
 [data-theme='light'] body::before {
   background:
-    radial-gradient(720px 520px at 88% -12%, rgba(168, 85, 247, 0.1), transparent 58%),
-    radial-gradient(600px 560px at -16% 30%, rgba(255, 61, 138, 0.06), transparent 55%),
-    radial-gradient(780px 640px at 55% 116%, rgba(79, 125, 255, 0.08), transparent 60%);
+    radial-gradient(110% 40% at 50% -8%, rgba(163, 191, 66, 0.16), transparent 62%),
+    radial-gradient(90% 30% at 50% 116%, rgba(163, 191, 66, 0.07), transparent 60%);
 }
 /* fine grain — kills gradient banding, adds physical texture */
 body::after {
@@ -127,13 +129,14 @@ body::after {
   border-radius: 4px;
 }
 
-/* ── type scale — exact (§6.0) ────────────────────────────────────────── */
-.t-balance { font-size: 40px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; }
-.t-section { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
-.t-card    { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+/* ── type scale — reference proportions ───────────────────────────────── */
+.t-balance { font-size: 44px; font-weight: 800; line-height: 1.05; letter-spacing: -0.03em; }
+.t-section { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+.t-sub     { font-size: 14px; font-weight: 500; color: var(--text-2); }
+.t-card    { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
 .t-metric  { font-size: 15px; font-weight: 600; }
-.t-label   { font-size: 12px; font-weight: 500; color: var(--text-2); }
-.t-pill    { font-size: 11px; font-weight: 500; }
+.t-label   { font-size: 13px; font-weight: 500; color: var(--text-2); }
+.t-pill    { font-size: 11px; font-weight: 600; }
 
 .text-1 { color: var(--text-1); }
 .text-2 { color: var(--text-2); }
@@ -285,8 +288,8 @@ button.card:active, a.card:active { transform: scale(0.985); }
   bottom: calc(12px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
-  width: auto;
-  min-width: 264px;
+  width: calc(100% - 24px);
+  max-width: 448px;
   z-index: 40;
   border-radius: var(--r-pill);
   border: 1px solid transparent;
@@ -296,15 +299,21 @@ button.card:active, a.card:active { transform: scale(0.985); }
   backdrop-filter: blur(28px) saturate(180%);
   -webkit-backdrop-filter: blur(28px) saturate(180%);
   box-shadow: inset 0 1px 0 var(--specular), var(--shadow-float);
-  padding: 6px;
+  padding: 8px;
 }
 .tabbar-inner { display: flex; width: 100%; }
+/* reference grammar: icon + label stacked; the ACTIVE item sits in its own
+   lighter pill, label bright — inactive stays quiet gray */
 .tab {
   flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 12px 22px;
+  gap: 4px;
+  padding: 9px 8px;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--text-2);
   border-radius: var(--r-pill);
   transition: color var(--t-fast) ease, background var(--t-fast) ease, transform var(--t-fast) var(--spring);
@@ -312,10 +321,11 @@ button.card:active, a.card:active { transform: scale(0.985); }
 .tab:hover { color: var(--text-1); }
 .tab:active { transform: scale(0.95); }
 .tab[aria-current='page'] {
-  color: var(--accent); /* sole green fill #2 */
-  background: var(--lens); /* neutral glass lens, not a green fill */
+  color: var(--text-1);
+  background: var(--lens);
   box-shadow: inset 0 1px 0 var(--specular);
 }
+.tab[aria-current='page'] svg { color: var(--accent); }
 
 /* ── claim bar — floating above the tab bar ───────────────────────────── */
 .claim-bar {
@@ -640,55 +650,126 @@ button.card:active, a.card:active { transform: scale(0.985); }
 .capacity-track { height: 4px; border-radius: 999px; background: var(--glass-2); border: 1px solid var(--border); overflow: hidden; }
 .capacity-fill { height: 100%; border-radius: 999px; background: var(--text-2); transition: width var(--t-slow) var(--spring); }
 
-/* ── refer & earn hero banner — dark stage, emerald aurora, floating gift ── */
+/* ── refer & earn hero — FULL-BLEED stage section (reference grammar): no
+   card box; the page's olive aurora IS the backdrop. Big bold headline,
+   quiet sub, chartreuse text-pill CTA, floating gift art on the right. ── */
 .refer-banner {
   position: relative;
-  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   width: 100%;
   text-align: left;
-  border-radius: var(--r-card);
-  padding: 18px 16px;
-  border: 1px solid transparent;
-  color: #fff;
-  background:
-    radial-gradient(130% 190% at 86% -10%, rgba(34, 197, 94, 0.34), transparent 54%) padding-box,
-    radial-gradient(90% 150% at 8% 115%, rgba(168, 85, 247, 0.2), transparent 58%) padding-box,
-    linear-gradient(#12150c, #0a0c07) padding-box,
-    linear-gradient(155deg, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0.07) 34%, rgba(74, 222, 128, 0.4) 68%, rgba(255, 255, 255, 0.06)) border-box;
-  box-shadow: var(--shadow-float), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  border: none;
+  background: none;
+  padding: 22px 2px 10px;
+  color: var(--text-1);
   transition: transform var(--t-fast, 160ms) ease;
 }
-.refer-banner:active { transform: scale(0.985); }
-.refer-title { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
-.refer-sub { margin-top: 3px; font-size: 12px; line-height: 1.45; color: rgba(255, 255, 255, 0.72); }
-.refer-sub b { color: #4ade80; font-weight: 650; }
+.refer-banner:active { transform: scale(0.99); }
+.refer-title { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; }
+.refer-sub { margin-top: 6px; font-size: 14px; line-height: 1.45; color: var(--text-2); }
+.refer-sub b { color: var(--accent); font-weight: 700; }
 .refer-cta {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 10px;
-  padding: 7px 13px;
+  gap: 7px;
+  margin-top: 14px;
+  padding: 11px 18px;
   border-radius: var(--r-pill);
-  font-size: 13px;
-  font-weight: 600;
-  color: #4ade80;
-  background: rgba(74, 222, 128, 0.13);
-  border: 1px solid rgba(74, 222, 128, 0.32);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--accent);
+  background: rgba(198, 233, 74, 0.1);
+  border: 1px solid rgba(198, 233, 74, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+[data-theme='light'] .refer-cta {
+  background: rgba(77, 124, 15, 0.1);
+  border-color: rgba(77, 124, 15, 0.24);
 }
 .refer-gift {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  width: 88px;
-  filter: drop-shadow(0 8px 18px rgba(74, 222, 128, 0.4));
+  width: 104px;
+  filter: drop-shadow(0 10px 22px rgba(198, 233, 74, 0.35));
   animation: gift-float 4.5s ease-in-out infinite alternate;
 }
 @keyframes gift-float { from { transform: translateY(2px) rotate(-2deg); } to { transform: translateY(-4px) rotate(2deg); } }
+
+/* ── balance slab — the reference's hero card: near-black, r-28, sub-tiles,
+   white Deposit pill + circular swap orb ── */
+.balance-slab {
+  border-radius: 28px;
+  padding: 22px 18px 18px;
+  background:
+    linear-gradient(color-mix(in srgb, #0b0c08 96%, transparent), color-mix(in srgb, #0b0c08 96%, transparent)) padding-box,
+    linear-gradient(170deg, var(--edge-hi), var(--edge-lo) 42%, var(--edge-tint)) border-box;
+  border: 1px solid transparent;
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  box-shadow: inset 0 1px 0 var(--specular), var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+[data-theme='light'] .balance-slab {
+  background:
+    linear-gradient(color-mix(in srgb, #ffffff 88%, transparent), color-mix(in srgb, #ffffff 88%, transparent)) padding-box,
+    linear-gradient(170deg, var(--edge-hi), var(--edge-lo) 42%, var(--edge-tint)) border-box;
+}
+.balance-subtile {
+  flex: 1;
+  min-width: 0;
+  border-radius: 18px;
+  padding: 14px;
+  background: var(--glass-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.btn-deposit {
+  flex: 1;
+  border-radius: var(--r-pill);
+  padding: 16px;
+  font-size: 17px;
+  font-weight: 700;
+  background: #ffffff;
+  color: #0a0a0a;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), var(--shadow-card);
+  transition: transform var(--t-fast) var(--spring), box-shadow var(--t-fast) ease;
+}
+.btn-deposit:hover { transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), var(--shadow-float); }
+.btn-deposit:active { transform: scale(0.97); }
+.orb-dark {
+  width: 54px;
+  height: 54px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-1);
+  background: var(--glass-2);
+  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 1px 0 var(--specular);
+  transition: transform var(--t-fast) var(--spring);
+}
+.orb-dark:active { transform: scale(0.92); }
+
+/* section header row — bold title left, quiet "View all ›" right */
+.section-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.section-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

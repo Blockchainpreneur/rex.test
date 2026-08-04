@@ -39,6 +39,10 @@ export default function Home({
   const { privacy, togglePrivacy, currency, toggleCurrency, solPrice } = useSettings();
 
   const totalSol = lamportsToSol(vault.totalBalanceLamports);
+  const deployedSol = useMemo(
+    () => lamportsToSol(Object.values(vault.deployedBySid).reduce((s, v) => s + v, 0)),
+    [vault.deployedBySid],
+  );
   // now captured INSIDE the memo: a bare Date.now() in deps changes every
   // render and turns the memo into a no-op re-computation.
   const delta24 = useMemo(() => realizedDelta(trades, Math.floor(Date.now() / 1000) - DAY), [trades]);
@@ -66,12 +70,12 @@ export default function Home({
         onClick={() => onOpenSheet({ kind: 'referrals' })}
       >
         <div className="min-w-0">
-          <span className="refer-title block">Refer &amp; earn</span>
+          <span className="refer-title block">Refer &amp; Earn!</span>
           <span className="refer-sub block">
             <b>$10</b> for every friend who funds — plus <b>5%</b> of their profits, for life.
           </span>
           <span className="refer-cta">
-            Start earning
+            Earn Now
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M5 12h14" /><path d="m13 6 6 6-6 6" />
             </svg>
@@ -79,25 +83,26 @@ export default function Home({
         </div>
         <span className="refer-gift" aria-hidden="true">
           <svg width="82" height="82" viewBox="0 0 96 96" fill="none">
-            {/* glass gift box */}
-            <rect x="18" y="40" width="52" height="38" rx="7" fill="rgba(74,222,128,0.12)" stroke="rgba(255,255,255,0.85)" strokeWidth="2.6" />
-            <rect x="14" y="28" width="60" height="14" rx="6" fill="rgba(74,222,128,0.2)" stroke="rgba(255,255,255,0.85)" strokeWidth="2.6" />
-            <path d="M44 28v50M44 28c-8 0-14-4-14-9 0-4 3-6 7-6 5 0 7 8 7 15Zm0 0c8 0 14-4 14-9 0-4-3-6-7-6-5 0-7 8-7 15Z" stroke="rgba(255,255,255,0.85)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+            {/* glass gift box — chartreuse family (parent-app metal) */}
+            <rect x="18" y="40" width="52" height="38" rx="7" fill="rgba(198,233,74,0.14)" stroke="rgba(236,244,208,0.9)" strokeWidth="2.6" />
+            <rect x="14" y="28" width="60" height="14" rx="6" fill="rgba(198,233,74,0.24)" stroke="rgba(236,244,208,0.9)" strokeWidth="2.6" />
+            <path d="M44 28v50M44 28c-8 0-14-4-14-9 0-4 3-6 7-6 5 0 7 8 7 15Zm0 0c8 0 14-4 14-9 0-4-3-6-7-6-5 0-7 8-7 15Z" stroke="rgba(236,244,208,0.9)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
             {/* coin sliding out */}
-            <circle cx="72" cy="66" r="15" fill="#12150c" stroke="#4ade80" strokeWidth="2.6" />
-            <path d="M72 59v14M76 61.5c-1-1.2-2.4-1.8-4-1.8-2.4 0-4.2 1.3-4.2 3.2 0 4.2 8.4 2 8.4 6.1 0 1.9-1.8 3.2-4.2 3.2-1.6 0-3-.6-4-1.8" stroke="#4ade80" strokeWidth="2.2" strokeLinecap="round" />
+            <circle cx="72" cy="66" r="15" fill="#181a0e" stroke="#c6e94a" strokeWidth="2.6" />
+            <path d="M72 59v14M76 61.5c-1-1.2-2.4-1.8-4-1.8-2.4 0-4.2 1.3-4.2 3.2 0 4.2 8.4 2 8.4 6.1 0 1.9-1.8 3.2-4.2 3.2-1.6 0-3-.6-4-1.8" stroke="#c6e94a" strokeWidth="2.2" strokeLinecap="round" />
             {/* sparkles */}
-            <path d="M14 16l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6Z" fill="rgba(74,222,128,0.9)" />
-            <path d="M82 10l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2Z" fill="rgba(255,255,255,0.8)" />
+            <path d="M14 16l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6Z" fill="rgba(198,233,74,0.95)" />
+            <path d="M82 10l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2Z" fill="rgba(255,255,255,0.85)" />
           </svg>
         </span>
       </button>
 
-      {/* balance — discreet single row; Fund is the only CTA */}
-      <section className="card flex items-center justify-between gap-3" style={{ padding: '14px 16px' }}>
+      {/* balance slab — the reference hero card: label, giant figure, delta,
+          white Deposit pill + circular withdraw orb */}
+      <section className="balance-slab">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="t-label">Balance</span>
+            <span className="t-sub">Total Balance</span>
             <button
               type="button"
               aria-label="Toggle privacy"
@@ -105,7 +110,7 @@ export default function Home({
               className="text-2"
               onClick={togglePrivacy}
             >
-              {privacy ? Icons.eyeOff(14) : Icons.eye(14)}
+              {privacy ? Icons.eyeOff(15) : Icons.eye(15)}
             </button>
           </div>
           <button
@@ -118,37 +123,76 @@ export default function Home({
             <span
               key={balanceBump}
               className={`t-balance block ${balanceBump > 0 ? 'balance-step' : ''}`}
-              style={{ fontSize: 24 }}
             >
-              {privacy
-                ? MASK
-                : currency === 'usd'
-                  ? fmtUsd(totalSol * solPrice)
-                  : fmtSol(totalSol)}
+              {privacy ? (
+                MASK
+              ) : (
+                (() => {
+                  const s = currency === 'usd' ? fmtUsd(totalSol * solPrice) : fmtSol(totalSol);
+                  const dot = s.indexOf('.');
+                  if (dot < 0) return s;
+                  // reference grammar: whole part bright, decimals dimmed + smaller
+                  return (
+                    <>
+                      {s.slice(0, dot)}
+                      <span className="text-2" style={{ fontSize: '0.62em', fontWeight: 700 }}>
+                        {s.slice(dot)}
+                      </span>
+                    </>
+                  );
+                })()
+              )}
             </span>
           </button>
-          <span
-            className={`t-label block ${delta24 >= 0 ? 'pnl-pos' : 'pnl-neg'}`}
-            data-testid="delta-24h"
-            style={{ fontSize: 11 }}
-          >
-            {privacy ? MASK : `${fmtSol(delta24, { sign: true })} · 24h`}
+          <span data-testid="delta-24h" style={{ fontSize: 14, fontWeight: 600, marginTop: 4, display: 'block' }}>
+            <span className={delta24 >= 0 ? 'pnl-pos' : 'pnl-neg'}>
+              {privacy ? MASK : fmtSol(delta24, { sign: true })}
+            </span>
+            <span className="text-2"> 24h</span>
           </span>
         </div>
-        <button
-          type="button"
-          className="btn"
-          style={{ width: 'auto', padding: '10px 22px', flexShrink: 0 }}
-          data-testid="fund"
-          onClick={() => onOpenSheet({ kind: 'deposit' })}
-        >
-          {Icons.deposit(15)} Fund
-        </button>
+        <div className="flex" style={{ gap: 10 }}>
+          <div className="balance-subtile">
+            <span className="t-label">Strategy Bal.</span>
+            <span className="t-metric" style={{ fontSize: 17, fontWeight: 700 }}>
+              {privacy ? MASK : currency === 'usd' ? fmtUsd(deployedSol * solPrice) : fmtSol(deployedSol)}
+            </span>
+          </div>
+          <div className="balance-subtile">
+            <span className="t-label">Available</span>
+            <span className="t-metric" style={{ fontSize: 17, fontWeight: 700 }}>
+              {privacy ? MASK : currency === 'usd' ? fmtUsd(vault.freeSol * solPrice) : fmtSol(vault.freeSol)}
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center" style={{ gap: 10 }}>
+          <button
+            type="button"
+            className="btn-deposit"
+            data-testid="fund"
+            onClick={() => onOpenSheet({ kind: 'deposit' })}
+          >
+            Deposit
+          </button>
+          <button
+            type="button"
+            className="orb-dark"
+            aria-label="Withdraw"
+            onClick={() => onOpenSheet({ kind: 'withdraw' })}
+          >
+            {Icons.withdraw(20)}
+          </button>
+        </div>
       </section>
 
       {/* leader strategies — the protagonists */}
       <section className="flex flex-col" style={{ gap: 'var(--gap)' }}>
-        <h2 className="t-section">Strategies</h2>
+        <div>
+          <h2 className="t-section">Strategies</h2>
+          <p className="t-sub" style={{ marginTop: 2 }}>
+            Live strategies copied to your vault in real time
+          </p>
+        </div>
         {leaders === undefined && (
           <>
             <CardSkeleton />

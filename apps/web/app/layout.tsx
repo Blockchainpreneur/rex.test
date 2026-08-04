@@ -1,13 +1,14 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter } from 'next/font/google';
+import { Manrope } from 'next/font/google';
 import './globals.css';
 import '@solana/wallet-adapter-react-ui/styles.css';
 import Providers from '@/components/Providers';
 
-const inter = Inter({
+// Manrope — the parent app's rounded grotesque; same family across products.
+const manrope = Manrope({
   subsets: ['latin'],
-  weight: ['500', '600', '700'],
-  variable: '--font-inter',
+  weight: ['500', '600', '700', '800'],
+  variable: '--font-sans',
   display: 'swap',
 });
 
@@ -26,13 +27,14 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   themeColor: [
-    { media: '(prefers-color-scheme: dark)', color: '#0A0A0A' },
+    { media: '(prefers-color-scheme: dark)', color: '#0c0d06' },
     { media: '(prefers-color-scheme: light)', color: '#FFFFFF' },
   ],
 };
 
-// Resolve theme before paint: stored choice wins, else system preference (§6.0).
-const themeInit = `(function(){try{var t=localStorage.getItem('rex_theme');if(t!=='light'&&t!=='dark'){t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}})();`;
+// Resolve theme before paint: stored choice wins, else DARK — the product
+// family's native register (parent app ships dark-first).
+const themeInit = `(function(){try{var t=localStorage.getItem('rex_theme');if(t!=='light'&&t!=='dark'){t='dark'}document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='dark'}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -40,7 +42,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
       </head>
-      <body className={inter.variable}>
+      <body className={manrope.variable}>
         <Providers>{children}</Providers>
       </body>
     </html>

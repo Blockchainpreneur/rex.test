@@ -50,14 +50,22 @@ export default function LeaderCard({ leader }: { leader: LeaderPublic }) {
   return (
     <article className="card flex flex-col" style={{ gap: 12, padding: 16 }} data-testid={`leader-card-${leader.id}`}>
       <div className="flex items-center gap-3">
-        <span className="icon-lens" style={{ width: 40, height: 40, flexShrink: 0 }}>
-          {icon(19)}
+        <span
+          className="icon-lens"
+          style={{ width: 44, height: 44, flexShrink: 0, borderRadius: 999, color: 'var(--accent)' }}
+        >
+          {icon(20)}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <h3 className="t-card truncate">{leader.name}</h3>
             {leader.active && (
-              <span className="badge-pnl" data-testid={`leader-active-${leader.id}`}>
+              /* reference badge grammar: quiet dark pill, live dot in accent */
+              <span
+                className="pill"
+                data-testid={`leader-active-${leader.id}`}
+                style={{ color: 'var(--text-1)', padding: '3px 10px' }}
+              >
                 <span
                   aria-hidden="true"
                   style={{
@@ -65,7 +73,7 @@ export default function LeaderCard({ leader }: { leader: LeaderPublic }) {
                     width: 6,
                     height: 6,
                     borderRadius: 99,
-                    background: 'currentColor',
+                    background: 'var(--accent)',
                     marginRight: 5,
                     verticalAlign: 'middle',
                   }}
