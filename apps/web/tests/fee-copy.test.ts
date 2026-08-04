@@ -31,7 +31,7 @@ describe('§1.4 fee disclosure', () => {
   });
 
   it('surfaces that must show the fee line import the constant (never a re-typed copy)', () => {
-    for (const name of ['Landing.tsx', 'StrategySheet.tsx', 'Onboarding.tsx']) {
+    for (const name of ['Landing.tsx', 'StrategySheet.tsx']) {
       const f = ALL.find((s) => s.path.endsWith(name));
       expect(f, `${name} missing`).toBeDefined();
       expect(f?.text).toContain('FEE_DISCLOSURE');

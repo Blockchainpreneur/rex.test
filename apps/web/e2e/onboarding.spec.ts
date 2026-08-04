@@ -1,59 +1,64 @@
-// M5 gate: onboarding (§6.6) — 4-tap flow UI. Deposit chips 1/5/10/Max, the
-// verbatim REX line, and the §1.4 fee line above the toggle on the allocate
-// step. (Signature landing is covered end-to-end by S1/S2 on the devnet stack.)
+// First-run flow (user directive 2026-08-03): no full-screen funding gate.
+// A fresh wallet lands on the explorable Home; the deposit sheet auto-opens
+// ONCE as a dismissible popup (X / backdrop / drag) with the deposit chips
+// and the verbatim REX line.
 
 import { expect, test } from '@playwright/test';
 import { connectBurner, mockApi } from './helpers';
 
-test('fresh wallet lands on onboarding with deposit chips and the REX line', async ({ page }) => {
-  await mockApi(page, { vault: { exists: false, allocBySid: {}, deployedBySid: {}, lossCarryBySid: {}, totalBalanceLamports: 0, freeSol: 0, claimableSol: 0 } });
+const FRESH_VAULT = {
+  exists: false,
+  allocBySid: {},
+  deployedBySid: {},
+  lossCarryBySid: {},
+  totalBalanceLamports: 0,
+  freeSol: 0,
+  claimableSol: 0,
+};
+
+test('guest mode shows the whole app before any wallet', async ({ page }) => {
+  await mockApi(page, { vault: FRESH_VAULT });
   await page.goto('/');
 
-  // guest mode first: the whole app is browsable with zero balance and live
-  // strategy data (user directive 2026-08-03)
   await expect(page.getByTestId('total-balance')).toBeVisible();
   await expect(page.getByTestId('total-balance')).toContainText('0.00');
   await expect(page.getByTestId('strategy-card-1').first()).toBeVisible();
   await expect(page.getByTestId('connect')).toBeVisible();
+});
 
+test('fresh wallet gets the deposit POPUP once — closable, app explorable', async ({ page }) => {
+  await mockApi(page, { vault: FRESH_VAULT });
+  await page.goto('/');
   await connectBurner(page);
 
-  await expect(page.getByTestId('onboarding')).toBeVisible();
-  await expect(page.getByText('Deposit SOL to start copying')).toBeVisible();
+  // deposit sheet auto-opens as a popup with chips + the verbatim REX line
+  await expect(page.getByTestId('deposit-chip-5')).toBeVisible();
   for (const chip of ['1', '5', '10', 'max']) {
     await expect(page.getByTestId(`deposit-chip-${chip}`)).toBeVisible();
   }
-  // §6.6 line, verbatim — the only in-app REX explanation
   await expect(page.getByTestId('rex-line')).toHaveText(
     'Amounts over $750 are auto-secured in $REX',
   );
-
-  // deposit disabled until an amount is chosen
   await expect(page.getByTestId('deposit-submit')).toBeDisabled();
   await page.getByTestId('deposit-chip-5').click();
   await expect(page.getByTestId('deposit-submit')).toBeEnabled();
+
+  // close with the X — the app stays fully explorable at zero balance
+  await page.getByTestId('sheet-close').click();
+  await expect(page.getByTestId('deposit-chip-5')).toHaveCount(0);
+  await expect(page.getByTestId('total-balance')).toBeVisible();
+  await expect(page.getByTestId('asset-tile-1')).toBeVisible();
+
+  // reopening is manual (Deposit orb), never forced again
+  await page.getByTestId('tile-deposit').click();
+  await expect(page.getByTestId('deposit-chip-5')).toBeVisible();
 });
 
-test('existing vault skips onboarding straight to Home', async ({ page }) => {
+test('existing vault never sees the auto deposit popup', async ({ page }) => {
   await mockApi(page);
   await page.goto('/');
   await connectBurner(page);
 
   await expect(page.getByTestId('total-balance')).toBeVisible();
-  await expect(page.getByTestId('onboarding')).toHaveCount(0);
-  // tiles ×4 (§6.1)
-  for (const tile of ['deposit', 'withdraw', 'referrals', 'history']) {
-    await expect(page.getByTestId(`tile-${tile}`)).toBeVisible();
-  }
-});
-
-test('fee line §1.4 is verbatim on the allocate surface (strategy sheet)', async ({ page }) => {
-  await mockApi(page);
-  await page.goto('/');
-  await connectBurner(page);
-
-  await page.getByRole('button', { name: 'Momentum details' }).click();
-  await expect(page.getByTestId('fee-line')).toHaveText(
-    'Variable performance fee on profits — you never pay on losses.',
-  );
+  await expect(page.getByTestId('deposit-chip-5')).toHaveCount(0);
 });

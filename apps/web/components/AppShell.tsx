@@ -14,7 +14,6 @@ import { useStream } from '@/lib/ws';
 import { useSettings, syncRefCookie } from '@/lib/store';
 import { deliverShareImage, renderShareCanvas, shouldFireShare } from '@/lib/share';
 import Landing from './Landing';
-import Onboarding from './Onboarding';
 import TabBar, { type Tab } from './TabBar';
 import ClaimBar from './ClaimBar';
 import Home from './Home';
@@ -61,12 +60,6 @@ export default function AppShell() {
 
   const [tab, setTab] = useState<Tab>('home');
   const [sheet, setSheet] = useState<SheetState>(null);
-  // Onboarding gates on an explicit flag so the allocate step survives the
-  // moment vault.exists flips true after the first deposit (§6.6).
-  const [onboarding, setOnboarding] = useState<boolean | null>(null);
-  useEffect(() => {
-    setOnboarding(null); // re-evaluate per wallet
-  }, [owner]);
   const [shareDataUrl, setShareDataUrl] = useState<string | null>(null);
   const [balanceBump, setBalanceBump] = useState(0);
 
@@ -148,6 +141,17 @@ export default function AppShell() {
   );
   useStream(owner, onStream);
 
+  /* ── fresh vault: offer the deposit sheet ONCE as a dismissible popup —
+        the user can close it and explore the app with a zero balance ──────── */
+  const depositPrompted = useRef<string | null>(null);
+  const vaultExists = vault.data?.exists;
+  useEffect(() => {
+    if (!owner || vaultExists !== false) return;
+    if (depositPrompted.current === owner) return;
+    depositPrompted.current = owner;
+    setSheet({ kind: 'deposit' });
+  }, [owner, vaultExists]);
+
   /* ── referral binding: cookie → localStorage → server on connect (§6.4) ── */
   useEffect(() => {
     if (!owner) return;
@@ -223,21 +227,6 @@ export default function AppShell() {
           </>
         )}
       </main>
-    );
-  }
-
-  if (owner && onboarding === null && !v.exists) setOnboarding(true);
-  if (owner && (onboarding ?? !v.exists)) {
-    return (
-      <Onboarding
-        owner={owner}
-        strategies={strategies.data ?? []}
-        vault={v}
-        refresh={async () => {
-          await mutateVault();
-        }}
-        onDone={() => setOnboarding(false)}
-      />
     );
   }
 

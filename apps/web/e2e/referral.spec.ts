@@ -42,7 +42,8 @@ test('first wallet connect binds the stored referral code', async ({ page }) => 
   await page.goto(`/r/${CODE}`);
   await expect(page.getByTestId('connect')).toBeVisible();
   await connectBurner(page);
-  await expect(page.getByTestId('onboarding')).toBeVisible();
+  // fresh wallet now lands on the explorable Home with the deposit popup
+  await expect(page.getByTestId('deposit-chip-5')).toBeVisible();
 
   await expect.poll(() => bind).not.toBeNull();
   expect(bind!.code).toBe(CODE);

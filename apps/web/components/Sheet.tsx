@@ -3,6 +3,7 @@
 // Bottom sheet with drag-dismiss — hand-rolled, 220 ms spring (§6.0).
 
 import { useCallback, useEffect, useRef, type ReactNode, type PointerEvent } from 'react';
+import { Icons } from './ui';
 
 export default function Sheet({
   open,
@@ -82,7 +83,19 @@ export default function Sheet({
         onPointerCancel={onPointerUp}
       >
         <div className="sheet-handle" aria-hidden="true" />
-        {title && <h2 className="t-section mb-3">{title}</h2>}
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="t-section">{title ?? ''}</h2>
+          <button
+            type="button"
+            aria-label="Close"
+            data-testid="sheet-close"
+            className="icon-lens"
+            style={{ width: 30, height: 30 }}
+            onClick={onClose}
+          >
+            {Icons.close(15)}
+          </button>
+        </div>
         {children}
       </div>
     </>
