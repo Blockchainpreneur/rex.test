@@ -22,32 +22,40 @@ export function useApi<T>(
   const [data, setData] = useState<T | undefined>(undefined);
   const [error, setError] = useState<Error | undefined>(undefined);
   const [loading, setLoading] = useState<boolean>(key != null);
-  // Keyed in-flight guard: a key switch (e.g. wallet A → B) must neither be
-  // blocked by A's pending fetch nor let A's late resolution clobber B's data.
-  const inflightKey = useRef<string | null>(null);
-  const activeKey = useRef<string | null>(key);
-  activeKey.current = key;
+  // Generation-counter staleness: every key change bumps the generation, so
+  // a late resolution from ANY earlier request (even A→B→A back to an equal
+  // key value) can never clobber current data or break the in-flight dedupe.
+  const generation = useRef(0);
+  const inflightGen = useRef<number | null>(null);
+  const activeKey = useRef(key);
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
 
   const revalidate = useCallback(async () => {
-    if (key == null || inflightKey.current === key) return;
-    inflightKey.current = key;
+    // A STALE closure (handler captured before a key change) sees an old
+    // `key`; the generation guard alone can't catch it at call time because
+    // it reads the CURRENT generation. The activeKey check kills it here.
+    if (key == null || key !== activeKey.current || inflightGen.current === generation.current) return;
+    const gen = generation.current;
+    inflightGen.current = gen;
     try {
       const next = await fetcherRef.current();
-      if (activeKey.current !== key) return; // stale key — drop silently
+      if (generation.current !== gen) return; // stale request — drop silently
       setData(next);
       setError(undefined);
     } catch (e) {
-      if (activeKey.current !== key) return;
+      if (generation.current !== gen) return;
       setError(e as Error);
     } finally {
-      if (inflightKey.current === key) inflightKey.current = null;
-      if (activeKey.current === key) setLoading(false);
+      if (inflightGen.current === gen) inflightGen.current = null;
+      if (generation.current === gen) setLoading(false);
     }
   }, [key]);
 
   useEffect(() => {
+    activeKey.current = key;
+    generation.current += 1; // invalidate any in-flight request for the previous key
+    inflightGen.current = null;
     if (key == null) {
       setData(undefined);
       setLoading(false);

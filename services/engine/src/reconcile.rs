@@ -233,20 +233,27 @@ impl Reconciler {
                 }
             } else if *lamports as i64 >= RESIDUAL_FLOOR
                 && self.db.vault_money(&owner_s)?.map_or(true, |m| m.cum_net_usd == 0.0)
-                && !self.db.has_landed_activity(&owner_s)?
+                && !self.db.has_deposit_event(&owner_s)?
             {
                 // First sighting of a vault the ledger has never credited:
                 // deposit_init funds rent + reserve + free in ONE owner tx, so
-                // the entire current balance IS the initial net deposit. Without
+                // the current balance minus our OWN landed flow (a fast first
+                // copy-buy can land before this pass — its spend is not part
+                // of the deposit) reconstructs the initial net deposit. Without
                 // this, a new user's first deposit never reaches the §2.4b
                 // split (REX + HL pool). Guarded on cum_net_usd == 0 so a kv
                 // wipe can never double-count an already-credited vault.
-                let usd = *lamports as f64 / LAMPORTS_PER_SOL as f64 * self.chain.cfg.sol_price_usd;
-                self.db.add_cum_net_usd(&owner_s, usd)?;
-                self.db.record_event(
-                    "DEPOSIT_DETECTED",
-                    &serde_json::json!({ "vault": owner_s, "lamports": *lamports, "usd": usd, "initial": true }),
-                )?;
+                let flow = self.db.landed_flow_since(&owner_s, 0)?;
+                let rex = self.db.rex_lamports_since(&owner_s, 0)?;
+                let initial = *lamports as i64 - flow + rex;
+                if initial >= RESIDUAL_FLOOR {
+                    let usd = initial as f64 / LAMPORTS_PER_SOL as f64 * self.chain.cfg.sol_price_usd;
+                    self.db.add_cum_net_usd(&owner_s, usd)?;
+                    self.db.record_event(
+                        "DEPOSIT_DETECTED",
+                        &serde_json::json!({ "vault": owner_s, "lamports": initial, "usd": usd, "initial": true }),
+                    )?;
+                }
             }
             self.db.kv_set(&kv_bal, &lamports.to_string())?;
             self.db.kv_set(&kv_ts, &now_ts().to_string())?;

@@ -5,10 +5,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   DepositTracker, FundLedger, WithdrawQueue,
-  backoffMs, canTransition, checkBind, crystallizeEpoch, crystallizeStreamA,
-  crystallizeStreamB, depositCapUsd, equityTotal, firstPayoutEligible,
-  leaderEquity, mirrorDelta, navPerShare, nextTrancheUsd, planTwap,
-  planWithdraw, randomizeTranche, referralCodeFromBytes, targetPositionSize,
+  backoffMs, canTransition, checkBind, crystallizeEpoch, crystallizeLotsA,
+  crystallizeLotsB, crystallizeStreamA, crystallizeStreamB, depositCapUsd,
+  equityTotal, firstPayoutEligible, leaderEquity, mirrorDelta, navPerShare,
+  nextTrancheUsd, planTwap, planWithdraw, randomizeTranche,
+  referralCodeFromBytes, sharesOf, targetPositionSize, unitsOf,
   usdToRexUnits, withdrawFeeUsd, withdrawRexSources,
   HL_DEXES, MAX_RETRIES, REX_BASE,
 } from '../src/fund/index.js';
@@ -92,9 +93,14 @@ describe('stream A — NAV HWM (§3.5)', () => {
     expect(r.feeUsd).toBe(0);
     expect(r.newHwmNav).toBe(1.0);
   });
-  it('withdrawFeeUsd settles on current nav vs hwm', () => {
-    expect(withdrawFeeUsd(500, 1.1, 1.0)).toBeCloseTo(15);
-    expect(withdrawFeeUsd(500, 0.9, 1.0)).toBe(0);
+  it('withdrawFeeUsd settles per lot on the current nav', () => {
+    expect(withdrawFeeUsd([{ shares: 500, hwmNav: 1.0 }], 1.1)).toBeCloseTo(15);
+    expect(withdrawFeeUsd([{ shares: 500, hwmNav: 1.0 }], 0.9)).toBe(0);
+    // mixed book: only the lot below the mark pays
+    expect(withdrawFeeUsd([
+      { shares: 500, hwmNav: 1.0 },
+      { shares: 100, hwmNav: 2.0 },
+    ], 1.1)).toBeCloseTo(15);
   });
 });
 
@@ -120,17 +126,23 @@ describe('shares & NAV (§3.2–§3.3)', () => {
     expect(b.sharesIssued).toBe(50);
     expect(l.totalShares).toBe(150);
     // alice owns 2/3 of a $300 fund
-    expect(l.user('alice').shares * navPerShare(300, l.totalShares)).toBeCloseTo(200);
+    expect(sharesOf(l.user('alice')) * navPerShare(300, l.totalShares)).toBeCloseTo(200);
   });
 
-  it('hwm_entrada is per-deposit (share-weighted), not global', () => {
+  it('hwm_entrada is PER LOT (per-deposit), not global', () => {
     const l = new FundLedger();
-    l.creditDeposit('u', 100, 0, P0); // hwm 1.0
-    l.creditDeposit('u', 100, 400, P0); // nav 4.0 → weighted hwm (1×100 + 4×25)/125 = 1.6
-    expect(l.user('u').hwmNav).toBeCloseTo(1.6);
-    // a fresh deposit at high nav owes NOTHING immediately
-    const fee = withdrawFeeUsd(25, 4.0, 4.0);
-    expect(fee).toBe(0);
+    l.creditDeposit('u', 100, 0, P0); // lot 100 @ hwm 1.0
+    l.creditDeposit('u', 100, 400, P0); // lot 25 @ hwm 4.0
+    expect(l.user('u').lots).toEqual([
+      { shares: 100, hwmNav: 1.0 },
+      { shares: 25, hwmNav: 4.0 },
+    ]);
+    // at nav 4.0: the fresh lot owes NOTHING; the old lot pays on ITS gap only
+    expect(withdrawFeeUsd([l.user('u').lots[1]!], 4.0)).toBe(0);
+    expect(withdrawFeeUsd(l.user('u').lots, 4.0)).toBeCloseTo(100 * 3 * 0.3);
+    // equal-mark deposits merge into one lot (no unbounded lot growth)
+    l.creditDeposit('u', 125, 500, P0); // nav 4.0 again → merges
+    expect(l.user('u').lots.length).toBe(2);
   });
 
   it('NAV ≤ 0 (wipeout / bad debt) halts issuance instead of minting Infinity', () => {
@@ -141,23 +153,41 @@ describe('shares & NAV (§3.2–§3.3)', () => {
     expect(l.totalShares).toBe(100); // ledger untouched
   });
 
-  it('HWM never moves DOWN on a deposit — crystallized ground is never re-taxed', () => {
+  it('crystallized ground is never re-taxed AND new capital never rides fee-free (per-lot)', () => {
     const l = new FundLedger();
     l.creditDeposit('u', 100, 0, P0); // 100 shares @ nav 1.0
-    // crystallize at nav 2.0 → hwm 2.0 (fees on 1.0→2.0 already charged)
-    l.user('u').hwmNav = 2.0;
-    // nav crashes to 1.0; user deposits more (blend would give 1.5)
+    // crystallize at nav 2.0 → that lot's mark is 2.0 (1.0→2.0 already taxed)
+    l.setLots('u', [{ shares: 100, hwmNav: 2.0 }]);
+    // nav crashes to 1.0; user deposits more → NEW lot at 1.0, old mark intact
     l.creditDeposit('u', 100, 100, P0); // equity 100 / 100 shares → nav 1.0
-    expect(l.user('u').hwmNav).toBe(2.0); // never lowered
-    // recovery to 2.0 charges NOTHING — that ground was already taxed
-    expect(withdrawFeeUsd(l.user('u').shares, 2.0, l.user('u').hwmNav)).toBe(0);
-    // same rule for the REX price HWM under DCA below the mark
+    expect(l.user('u').lots).toEqual([
+      { shares: 100, hwmNav: 2.0 },
+      { shares: 100, hwmNav: 1.0 },
+    ]);
+    // recovery to 2.0: old lot pays NOTHING (already taxed); the new lot pays
+    // on ITS OWN ride 1.0→2.0 — no double charge, no free ride.
+    expect(withdrawFeeUsd([l.user('u').lots[0]!], 2.0)).toBe(0);
+    expect(withdrawFeeUsd(l.user('u').lots, 2.0)).toBeCloseTo(100 * 1.0 * 0.3);
+    // same rule for REX price marks under DCA below the mark
     l.creditRexUnits('u', TOKENS(100), 0.0002);
-    l.user('u').hwmRexPrice = 0.0002;
-    l.creditRexUnits('u', TOKENS(100), 0.0001); // buy the dip
-    expect(l.user('u').hwmRexPrice).toBe(0.0002);
-    const r = crystallizeStreamB(l.user('u').rexUnits, 0.0002, l.user('u').hwmRexPrice, false);
-    expect(r.unitsFee).toBe(0n); // no double charge on the bounce-back
+    l.creditRexUnits('u', TOKENS(100), 0.0001); // buy the dip → own lot
+    const r = crystallizeLotsB(l.user('u').unitLots, 0.0002, false);
+    // bounce-back to 0.0002: the 0.0002 lot is NOT re-charged; only the dip
+    // lot pays on its own 0.0001→0.0002 gain (100 tokens × $0.0001 × 30%)
+    expect(r.unitsFee).toBe(TOKENS(15));
+    expect(r.newLots.reduce((s, x) => s + x.units, 0n)).toBe(TOKENS(200) - TOKENS(15));
+  });
+
+  it('ATTACK: huge deposit below a high crystallized mark cannot evade fees', () => {
+    // TS-MED-2 regression: with a single Math.max user HWM, 1 share at hwm
+    // 1000 let 1M fresh shares ride nav 10→1000 fee-free. Per-lot marks make
+    // the new capital pay on its own entry.
+    const l = new FundLedger();
+    l.setLots('whale', [{ shares: 1, hwmNav: 1000 }]);
+    l.totalShares = 1;
+    l.creditDeposit('whale', 10_000_000, 10, P0); // nav 10 → 1M shares @ mark 10
+    const fee = withdrawFeeUsd(l.user('whale').lots, 1000);
+    expect(fee).toBeCloseTo(1_000_000 * (1000 - 10) * 0.3); // $297M — charged in full
   });
 
   it('runExclusive serializes async critical sections in order', async () => {
@@ -178,10 +208,10 @@ describe('shares & NAV (§3.2–§3.3)', () => {
     const l = new FundLedger();
     l.creditDeposit('a', 100, 0, P0);
     l.creditDeposit('b', 33.33, 133.33, P0); // irrational share count
-    const bShares = l.user('b').shares;
+    const bShares = sharesOf(l.user('b'));
     l.burnShares('b', bShares); // full exit
-    expect(l.user('b').shares).toBe(0);
-    expect(l.totalShares).toBeCloseTo(l.user('a').shares, 9); // exact conservation
+    expect(sharesOf(l.user('b'))).toBe(0);
+    expect(l.totalShares).toBeCloseTo(sharesOf(l.user('a')), 9); // exact conservation
   });
 
   it('burn beyond holding throws; unit transfers conserve total', () => {
@@ -190,9 +220,26 @@ describe('shares & NAV (§3.2–§3.3)', () => {
     expect(() => l.burnShares('u', 101)).toThrow();
     l.creditRexUnits('u', TOKENS(10), P0);
     l.transferUnits('u', TOKENS(4), 'toTreasury');
-    expect(l.user('u').rexUnits).toBe(TOKENS(6));
+    expect(unitsOf(l.user('u'))).toBe(TOKENS(6));
     expect(l.treasuryUnits).toBe(TOKENS(4));
     expect(() => l.transferUnits('u', TOKENS(7), 'toTreasury')).toThrow();
+    // multi-lot pro-rata drain conserves the total exactly (flooring residue)
+    l.creditRexUnits('u', TOKENS(7), 0.0009);
+    const before = unitsOf(l.user('u'));
+    l.transferUnits('u', TOKENS(5) + 1n, 'toTreasury');
+    expect(unitsOf(l.user('u'))).toBe(before - TOKENS(5) - 1n);
+  });
+
+  it('toUser into a drained account demands a mark — never a 0-price lot', () => {
+    const l = new FundLedger();
+    l.creditRexUnits('u', TOKENS(10), 0.0002);
+    l.transferUnits('u', TOKENS(10), 'toTreasury'); // full drain
+    // without a price the transfer must refuse (a 0 mark = 30% of everything)
+    expect(() => l.transferUnits('u', TOKENS(10), 'toUser')).toThrow(/priceUsdPerRex/);
+    l.transferUnits('u', TOKENS(10), 'toUser', 0.0003);
+    expect(l.user('u').unitLots).toEqual([{ units: TOKENS(10), hwmPrice: 0.0003 }]);
+    // next crystallization at that same price charges nothing
+    expect(crystallizeLotsB(l.user('u').unitLots, 0.0003, false).unitsFee).toBe(0n);
   });
 });
 
@@ -255,27 +302,27 @@ describe('weekly crystallization (§7.6)', () => {
     const bInv = res.entries.find((e) => e.userId === 'inv' && e.stream === 'B')!;
     expect(bInv.unitsFee).toBe(TOKENS(150_000)); // 1M tokens, 0.0001→0.0002, 30%
     expect(l.treasuryUnits).toBe(bInv.unitsFee);
-    expect(l.user('inv').hwmNav).toBe(1.5);
-    expect(l.user('inv').hwmRexPrice).toBe(0.0002);
+    expect(l.user('inv').lots).toEqual([{ shares: 1000, hwmNav: 1.5 }]); // mark ratcheted
+    expect(l.user('inv').unitLots).toEqual([{ units: TOKENS(850_000), hwmPrice: 0.0002 }]);
   });
 
   it('rolls back EVERYTHING if apply throws mid-epoch (no half-updated HWMs)', () => {
     const { l, already } = setup();
-    const invUnitsBefore = l.user('inv').rexUnits;
-    const hwmBefore = l.user('inv').hwmNav;
+    const invUnitsBefore = unitsOf(l.user('inv'));
+    const lotsBefore = l.user('inv').lots.map((x) => ({ ...x }));
     const treasuryBefore = l.treasuryUnits;
-    // Force a mid-apply failure on the units transfer
-    const original = l.transferUnits.bind(l);
+    // Force a mid-apply failure on the stream-B charge commit
+    const original = l.applyUnitCharge.bind(l);
     let calls = 0;
-    l.transferUnits = (..._args: Parameters<typeof original>) => {
+    l.applyUnitCharge = (..._args: Parameters<typeof original>) => {
       calls += 1;
       throw new Error('simulated persistence failure');
     };
     expect(() => crystallizeEpoch(l, 'W9', 1.5, 0.0002, () => null, already)).toThrow(/simulated/);
-    l.transferUnits = original;
+    l.applyUnitCharge = original;
     expect(calls).toBeGreaterThan(0);
-    expect(l.user('inv').rexUnits).toBe(invUnitsBefore);
-    expect(l.user('inv').hwmNav).toBe(hwmBefore); // A-stream HWM also reverted
+    expect(unitsOf(l.user('inv'))).toBe(invUnitsBefore);
+    expect(l.user('inv').lots).toEqual(lotsBefore); // A-stream marks also reverted
     expect(l.treasuryUnits).toBe(treasuryBefore);
     // retry after the failure charges exactly once
     const retry = crystallizeEpoch(l, 'W9', 1.5, 0.0002, () => null, already);
@@ -286,10 +333,21 @@ describe('weekly crystallization (§7.6)', () => {
     const { l, already, mark } = setup();
     const r1 = crystallizeEpoch(l, 'W1', 1.5, 0.0002, () => null, already);
     mark(r1.entries);
-    const unitsAfter = l.user('inv').rexUnits;
+    const unitsAfter = unitsOf(l.user('inv'));
     const r2 = crystallizeEpoch(l, 'W1', 1.5, 0.0002, () => null, already);
     expect(r2.entries).toEqual([]);
-    expect(l.user('inv').rexUnits).toBe(unitsAfter);
+    expect(unitsOf(l.user('inv'))).toBe(unitsAfter);
+  });
+
+  it('multi-lot epoch: dip lot pays, high lot untouched, lots merge at the new mark', () => {
+    const l = new FundLedger();
+    l.creditDeposit('u', 100, 0, 0.0001);
+    l.creditRexUnits('u', TOKENS(1000), 0.0002); // bought high
+    l.creditRexUnits('u', TOKENS(1000), 0.0001); // bought the dip
+    const res = crystallizeEpoch(l, 'W1', 1.0, 0.0002, () => null, () => false);
+    const b = res.entries.find((e) => e.stream === 'B')!;
+    expect(b.unitsFee).toBe(TOKENS(150)); // only the dip lot: 1000 × 0.0001 × 30% / 0.0002
+    expect(l.user('u').unitLots).toEqual([{ units: TOKENS(1850), hwmPrice: 0.0002 }]);
   });
 });
 

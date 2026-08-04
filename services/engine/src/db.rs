@@ -263,13 +263,19 @@ impl Db {
         })
     }
 
-    /** Any landed fill for this vault? Used to gate first-sighting credits:
-     *  a vault with prior activity is NEVER a new depositor, even after a kv
-     *  wipe with cum_net_usd back at 0 (retained-PnL re-credit trap). */
-    pub fn has_landed_activity(&self, vault: &str) -> Result<bool> {
+    /** Has this vault EVER had a deposit/withdraw credited to the ledger?
+     *  Gates first-sighting credits: a previously-credited vault whose
+     *  cum_net_usd legitimately returned to 0 (net-zero deposits, retained
+     *  PnL) must not be re-credited after a kv wipe. Deliberately NOT based
+     *  on fills — a fast first copy-buy landing before the first reconcile
+     *  pass must not disqualify a genuinely new depositor. (A FULL db wipe
+     *  loses this signal too; that recovery is a manual on-chain replay.) */
+    pub fn has_deposit_event(&self, vault: &str) -> Result<bool> {
         self.with(|c| {
             let n: i64 = c.query_row(
-                "SELECT COUNT(*) FROM fills WHERE vault = ?1 AND status = 'LANDED' LIMIT 1",
+                "SELECT COUNT(*) FROM events
+                 WHERE kind IN ('DEPOSIT_DETECTED','WITHDRAW_DETECTED')
+                   AND payload LIKE '%' || ?1 || '%' LIMIT 1",
                 params![vault],
                 |r| r.get(0),
             )?;

@@ -1,6 +1,13 @@
 // PRD-MAINNET §3.2–§3.3 + §4.1 — unified-account share accounting.
 // Users own SHARES over NAV, never positions. Fund accounting, not per-user
 // copy: an HL position cannot be fractioned across thousands of users.
+//
+// HWMs are PER-LOT (spec: "hwm_entrada en el momento de cada depósito, no
+// globalmente"). A single per-user HWM cannot be correct: blending it down
+// re-taxes crystallized ground (double-charge), and clamping it up lets new
+// capital deposited below the mark ride fee-free (unbounded under-charge).
+// Each deposit/purchase opens a lot with its own entry mark; crystallization
+// charges each lot on ITS OWN new ground and merges lots that share a mark.
 
 import { HL_DEXES } from './types.js';
 
@@ -29,15 +36,27 @@ export function navPerShare(equity: number, totalShares: number): number {
   return equity / totalShares;
 }
 
-export interface UserAccount {
+/** One stream-A stake: shares bought at a NAV entry mark. */
+export interface Lot {
   shares: number;
-  /** §3.5/§7.4 stream-A HWM: NAV-per-share at entry / last crystallization. */
   hwmNav: number;
-  /** §7.4 stream-B HWM: USD price PER REX TOKEN — never total value. */
-  hwmRexPrice: number;
-  /** §1.4 — REX base units attributed to this user. Integer, never float. */
-  rexUnits: bigint;
 }
+
+/** One stream-B holding: REX base units with a USD-per-token price mark. */
+export interface UnitLot {
+  units: bigint;
+  hwmPrice: number;
+}
+
+export interface UserAccount {
+  lots: Lot[];
+  unitLots: UnitLot[];
+}
+
+export const sharesOf = (u: UserAccount): number => u.lots.reduce((s, l) => s + l.shares, 0);
+export const unitsOf = (u: UserAccount): bigint => u.unitLots.reduce((s, l) => s + l.units, 0n);
+
+const HWM_MERGE_EPS = 1e-12;
 
 export interface DepositCredit {
   sharesIssued: number;
@@ -81,7 +100,7 @@ export class FundLedger {
   user(id: string): UserAccount {
     let u = this.users.get(id);
     if (!u) {
-      u = { shares: 0, hwmNav: 0, hwmRexPrice: 0, rexUnits: 0n };
+      u = { lots: [], unitLots: [] };
       this.users.set(id, u);
     }
     return u;
@@ -91,10 +110,12 @@ export class FundLedger {
     return [...this.users.keys()];
   }
 
-  /** §3.3 — credit a deposit: snapshot NAV at THIS instant, emit shares.
-   *  hwm_entrada is recorded per deposit (share-weighted merge if the user
-   *  already holds shares), never globally. */
+  /** §3.3 — credit a deposit: snapshot NAV at THIS instant, emit shares into
+   *  a NEW LOT whose entry mark is that NAV (merging only with an existing
+   *  lot at the same mark). Old lots' marks are untouched — no re-taxing, no
+   *  fee-free inheritance. */
   creditDeposit(userId: string, usdcCredited: number, equity: number, rexPriceNow: number): DepositCredit {
+    void rexPriceNow; // stream-B marks belong to creditRexUnits (kept for API stability)
     return this.withLock(() => {
       if (!(usdcCredited > 0)) throw new Error('creditDeposit: non-positive credit');
       const nav = navPerShare(equity, this.totalShares);
@@ -105,76 +126,113 @@ export class FundLedger {
       }
       const issued = usdcCredited / nav;
       const u = this.user(userId);
-      // HWM on new deposits: blend share-weighted, but NEVER downward — a
-      // deposit below the crystallized HWM must not re-expose already-taxed
-      // ground (§7.4 anti-double-charge). The cost of the max() is only that
-      // fresh capital deposited below HWM rides fee-free back up to it —
-      // platform-side, bounded, and the defensible direction.
-      const blended = u.shares + issued > 0
-        ? (u.hwmNav * u.shares + nav * issued) / (u.shares + issued)
-        : nav;
-      u.hwmNav = u.shares > 0 ? Math.max(u.hwmNav, blended) : nav;
-      if (u.hwmRexPrice <= 0) u.hwmRexPrice = rexPriceNow;
-      u.shares += issued;
+      const same = u.lots.find((l) => Math.abs(l.hwmNav - nav) < HWM_MERGE_EPS);
+      if (same) same.shares += issued;
+      else u.lots.push({ shares: issued, hwmNav: nav });
       this.totalShares += issued;
       return { sharesIssued: issued, navAtCredit: nav };
     });
   }
 
-  /** Attribute purchased REX units (§1.4 TWAP output) to the user's ledger.
-   *  Same §7.4 rule as hwmNav: the price HWM NEVER moves down on a purchase —
-   *  DCA-ing below a crystallized HWM must not re-expose taxed ground. */
+  /** Attribute purchased REX units (§1.4 TWAP output) as a new unit lot at
+   *  the purchase price — its own §7.4 mark, independent of older lots. */
   creditRexUnits(userId: string, units: bigint, priceUsdPerRex: number): void {
     this.withLock(() => {
       if (units < 0n) throw new Error('creditRexUnits: negative');
+      if (units === 0n) return;
       const u = this.user(userId);
-      const prev = u.rexUnits;
-      if (prev === 0n) {
-        u.hwmRexPrice = priceUsdPerRex;
-      } else if (priceUsdPerRex > u.hwmRexPrice && prev + units > 0n) {
-        // Blending only ever RAISES the basis (new units bought above HWM
-        // should not be taxed from the old, lower HWM). Number() here is
-        // display-precision only when holdings exceed 2^53 base units; the
-        // blend is monotone up so the failure mode is a slightly LOWER new
-        // HWM within float ulp — never below the previous HWM (clamped).
-        const blended =
-          (u.hwmRexPrice * Number(prev) + priceUsdPerRex * Number(units)) / Number(prev + units);
-        u.hwmRexPrice = Math.max(u.hwmRexPrice, blended);
-      }
-      u.rexUnits = prev + units;
+      const same = u.unitLots.find((l) => Math.abs(l.hwmPrice - priceUsdPerRex) < HWM_MERGE_EPS);
+      if (same) same.units += units;
+      else u.unitLots.push({ units, hwmPrice: priceUsdPerRex });
     });
   }
 
   /** §4.1 — burn AFTER fills confirm, with NAV recalculated post-close.
-   *  Burns the EFFECTIVE amount from both the user and the total so
-   *  Σ user.shares === totalShares survives float drift; sub-epsilon
-   *  residue snaps to zero. */
+   *  Burns pro-rata across lots (marks unchanged) and keeps
+   *  Σ user shares === totalShares under float drift. */
   burnShares(userId: string, shares: number): void {
     this.withLock(() => {
       const u = this.user(userId);
-      if (shares > u.shares + 1e-9) throw new Error('burnShares: exceeds holding');
-      const effective = Math.min(shares, u.shares);
-      u.shares -= effective;
+      const held = sharesOf(u);
+      if (shares > held + 1e-9) throw new Error('burnShares: exceeds holding');
+      const effective = Math.min(shares, held);
+      if (held > 0) {
+        const frac = effective / held;
+        for (const l of u.lots) l.shares -= l.shares * frac;
+      }
+      u.lots = u.lots.filter((l) => l.shares >= 1e-9);
       this.totalShares -= effective;
-      if (u.shares < 1e-9) u.shares = 0;
       if (this.totalShares < 1e-9) this.totalShares = 0;
     });
   }
 
-  /** Move REX units user → platform (stream-B fee, §7.5) or platform → user. */
-  transferUnits(userId: string, units: bigint, direction: 'toTreasury' | 'toUser'): void {
+  /** Move REX units user ↔ platform. Pro-rata across unit lots (used for
+   *  withdrawals/treasury ops — stream-B FEES are charged per-lot by
+   *  `applyUnitCharge`, not here). `toUser` into an account with NO existing
+   *  lots requires `priceUsdPerRex` — the entry mark for the new lot; a
+   *  defaulted mark of 0 would tax the ENTIRE value 30% next epoch. */
+  transferUnits(
+    userId: string,
+    units: bigint,
+    direction: 'toTreasury' | 'toUser',
+    priceUsdPerRex?: number,
+  ): void {
     this.withLock(() => {
       const u = this.user(userId);
       if (direction === 'toTreasury') {
-        if (units > u.rexUnits) throw new Error('transferUnits: exceeds user units');
-        u.rexUnits -= units;
+        const held = unitsOf(u);
+        if (units > held) throw new Error('transferUnits: exceeds user units');
+        let remaining = units;
+        for (const l of u.unitLots) {
+          if (remaining === 0n) break;
+          const take = held > 0n ? (units * l.units) / held : 0n;
+          const t = take < remaining ? take : remaining;
+          l.units -= t;
+          remaining -= t;
+        }
+        // pro-rata flooring residue comes off the first non-empty lot
+        for (const l of u.unitLots) {
+          if (remaining === 0n) break;
+          const t = l.units < remaining ? l.units : remaining;
+          l.units -= t;
+          remaining -= t;
+        }
+        u.unitLots = u.unitLots.filter((l) => l.units > 0n);
         this.treasuryUnits += units;
       } else {
         if (units > this.treasuryUnits) throw new Error('transferUnits: exceeds treasury');
+        // Validate the credit FIRST — a throw after the debit would strand
+        // the units outside both ledgers.
+        this.creditRexUnitsUnlocked(userId, units, priceUsdPerRex);
         this.treasuryUnits -= units;
-        u.rexUnits += units;
       }
     });
+  }
+
+  private creditRexUnitsUnlocked(userId: string, units: bigint, priceUsdPerRex?: number): void {
+    const u = this.user(userId);
+    // Units returned from treasury carry no gain basis of their own here;
+    // park them at the user's highest existing mark (never lowers any mark).
+    // A drained account has no mark to inherit — the caller MUST supply the
+    // current price; silently defaulting to 0 is a 30%-of-everything charge.
+    const top = u.unitLots.reduce((m, l) => Math.max(m, l.hwmPrice), 0);
+    const mark = top > 0 ? top : priceUsdPerRex ?? 0;
+    if (!(mark > 0)) throw new Error('transferUnits toUser: account has no unit lots — priceUsdPerRex required');
+    const same = u.unitLots.find((l) => Math.abs(l.hwmPrice - mark) < HWM_MERGE_EPS);
+    if (same) same.units += units;
+    else u.unitLots.push({ units, hwmPrice: mark });
+  }
+
+  /** Replace a user's stream-A lots (epoch crystallization commit). */
+  setLots(userId: string, lots: Lot[]): void {
+    this.user(userId).lots = lots;
+  }
+
+  /** Commit a stream-B charge: new lots + fee units into the treasury. */
+  applyUnitCharge(userId: string, newLots: UnitLot[], unitsFee: bigint): void {
+    const u = this.user(userId);
+    u.unitLots = newLots.filter((l) => l.units > 0n);
+    this.treasuryUnits += unitsFee;
   }
 }
 

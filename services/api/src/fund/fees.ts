@@ -6,8 +6,14 @@
 // Stream B (REX appreciation): charged IN UNITS at each crystallization —
 // the HWM is carried as PRICE PER TOKEN, never total value: the user's unit
 // count shrinks every charge, so a total-value HWM double-charges next cycle.
+//
+// Marks live PER LOT (spec: "hwm_entrada en el momento de cada depósito").
+// The scalar kernels below are the exact §7.4 math for ONE lot; the Lots
+// wrappers run them per lot and merge — old capital is never re-taxed below
+// its crystallized mark, new capital never inherits an old high mark.
 
-import type { FundLedger } from './shares.js';
+import type { FundLedger, Lot, UnitLot } from './shares.js';
+import { sharesOf, unitsOf } from './shares.js';
 import { FEE_UNITS_DEN, PERF_RATE, REFERRER_UNITS_NUM, REX_BASE } from './types.js';
 
 export interface StreamAResult {
@@ -16,7 +22,7 @@ export interface StreamAResult {
   newHwmNav: number;
 }
 
-/** §7.4 corriente A: profit = shares × (nav − hwm); fee = max(0, 30%). */
+/** §7.4 corriente A, single-lot kernel: profit = shares × (nav − hwm). */
 export function crystallizeStreamA(shares: number, nav: number, hwmNav: number): StreamAResult {
   const profitUsd = shares * (nav - hwmNav);
   const feeUsd = Math.max(0, profitUsd * PERF_RATE);
@@ -41,10 +47,10 @@ function scalePrice(p: number): bigint {
   return BigInt(Math.round(p * Number(PRICE_SCALE)));
 }
 
-/** §7.4 corriente B + §7.5 split. `units` are base units; price is USD/token.
- *  Fee units are computed ENTIRELY in bigint (floor division) — float noise
- *  on a token ledger produces unauditable drift. Negative or flat price vs
- *  HWM ⇒ zero fee, HWM unchanged. */
+/** §7.4 corriente B + §7.5 split, single-lot kernel. `units` are base units;
+ *  price is USD/token. Fee units are computed ENTIRELY in bigint (floor
+ *  division) — float noise on a token ledger produces unauditable drift.
+ *  Negative or flat price vs HWM ⇒ zero fee, HWM unchanged. */
 export function crystallizeStreamB(
   units: bigint,
   priceRex: number,
@@ -72,6 +78,83 @@ export function crystallizeStreamB(
   const unitsReferrer = hasReferrer ? (unitsFee * REFERRER_UNITS_NUM) / FEE_UNITS_DEN : 0n;
   const unitsPlatform = unitsFee - unitsReferrer;
   return { profitUsd, feeUsd, unitsFee, unitsPlatform, unitsReferrer, newHwmPrice: priceRex };
+}
+
+export interface LotsAResult {
+  /** Taxable profit: Σ max(0, per-lot profit) — losses in one lot never
+   *  offset another lot's charge (each mark is its own contract). */
+  profitUsd: number;
+  feeUsd: number;
+  newLots: Lot[];
+  changed: boolean;
+}
+
+/** Per-lot stream A: every lot below `nav` pays on ITS OWN gap and rises to
+ *  the mark; all lots now at `nav` merge into one. Lots above keep waiting. */
+export function crystallizeLotsA(lots: Lot[], nav: number): LotsAResult {
+  let profitUsd = 0;
+  let feeUsd = 0;
+  let atNav = 0;
+  const kept: Lot[] = [];
+  let changed = false;
+  for (const l of lots) {
+    const r = crystallizeStreamA(l.shares, nav, l.hwmNav);
+    if (r.feeUsd > 0 || l.hwmNav === nav) {
+      profitUsd += Math.max(0, r.profitUsd);
+      feeUsd += r.feeUsd;
+      atNav += l.shares;
+      if (l.hwmNav !== nav) changed = true;
+    } else {
+      kept.push(l);
+    }
+  }
+  if (atNav > 0) kept.push({ shares: atNav, hwmNav: nav });
+  return { profitUsd, feeUsd, newLots: kept, changed };
+}
+
+export interface LotsBResult {
+  profitUsd: number;
+  feeUsd: number;
+  unitsFee: bigint;
+  unitsPlatform: bigint;
+  unitsReferrer: bigint;
+  newLots: UnitLot[];
+  changed: boolean;
+}
+
+/** Per-lot stream B: each lot below `priceRex` is charged by the exact §7.4
+ *  kernel on its own gap (fee deducted from THAT lot's units) and re-marked
+ *  at the price; the §7.5 referrer split is taken once over the TOTAL fee so
+ *  per-lot flooring never loses referrer dust. */
+export function crystallizeLotsB(
+  unitLots: UnitLot[],
+  priceRex: number,
+  hasReferrer: boolean,
+): LotsBResult {
+  let profitUsd = 0;
+  let feeUsd = 0;
+  let unitsFee = 0n;
+  let atPrice = 0n;
+  const kept: UnitLot[] = [];
+  let changed = false;
+  for (const l of unitLots) {
+    const r = crystallizeStreamB(l.units, priceRex, l.hwmPrice, hasReferrer);
+    if (r.unitsFee > 0n || l.hwmPrice === priceRex) {
+      profitUsd += Math.max(0, r.profitUsd);
+      feeUsd += r.feeUsd;
+      unitsFee += r.unitsFee;
+      atPrice += l.units - r.unitsFee;
+      if (l.hwmPrice !== priceRex) changed = true;
+    } else {
+      kept.push(l);
+    }
+  }
+  if (atPrice > 0n) kept.push({ units: atPrice, hwmPrice: priceRex });
+  const unitsReferrer = hasReferrer ? (unitsFee * REFERRER_UNITS_NUM) / FEE_UNITS_DEN : 0n;
+  return {
+    profitUsd, feeUsd, unitsFee, unitsPlatform: unitsFee - unitsReferrer, unitsReferrer,
+    newLots: kept, changed,
+  };
 }
 
 export interface EpochEntry {
@@ -117,33 +200,28 @@ export function crystallizeEpoch(
     const u = ledger.user(userId);
     const referrer = referrerOf(userId);
 
-    if (!alreadyCharged(userId, epochId, 'A') && u.shares > 0) {
-      const a = crystallizeStreamA(u.shares, navTwap24h, u.hwmNav);
-      if (a.feeUsd > 0 || a.newHwmNav !== u.hwmNav) {
+    if (!alreadyCharged(userId, epochId, 'A') && sharesOf(u) > 0) {
+      const a = crystallizeLotsA(u.lots, navTwap24h);
+      if (a.feeUsd > 0 || a.changed) {
         planned.push({
           entry: {
             userId, epochId, stream: 'A', profitUsd: a.profitUsd, feeUsd: a.feeUsd,
             unitsFee: 0n, unitsReferrer: 0n, referrerUserId: referrer,
           },
-          apply: () => {
-            u.hwmNav = a.newHwmNav;
-          },
+          apply: () => ledger.setLots(userId, a.newLots),
         });
       }
     }
 
-    if (!alreadyCharged(userId, epochId, 'B') && u.rexUnits > 0n) {
-      const b = crystallizeStreamB(u.rexUnits, rexPriceTwap24h, u.hwmRexPrice, referrer != null);
-      if (b.unitsFee > 0n || b.newHwmPrice !== u.hwmRexPrice) {
+    if (!alreadyCharged(userId, epochId, 'B') && unitsOf(u) > 0n) {
+      const b = crystallizeLotsB(u.unitLots, rexPriceTwap24h, referrer != null);
+      if (b.unitsFee > 0n || b.changed) {
         planned.push({
           entry: {
             userId, epochId, stream: 'B', profitUsd: b.profitUsd, feeUsd: b.feeUsd,
             unitsFee: b.unitsFee, unitsReferrer: b.unitsReferrer, referrerUserId: referrer,
           },
-          apply: () => {
-            u.hwmRexPrice = b.newHwmPrice;
-            if (b.unitsFee > 0n) ledger.transferUnits(userId, b.unitsFee, 'toTreasury');
-          },
+          apply: () => ledger.applyUnitCharge(userId, b.newLots, b.unitsFee),
         });
       }
     }
@@ -153,11 +231,14 @@ export function crystallizeEpoch(
   // the touched accounts + treasury first and roll back on ANY throw, so a
   // half-applied epoch (some HWMs advanced, idempotency never marked) can
   // never double-charge on retry.
-  const touched = new Map<string, { hwmNav: number; hwmRexPrice: number; rexUnits: bigint }>();
+  const touched = new Map<string, { lots: Lot[]; unitLots: UnitLot[] }>();
   for (const p of planned) {
     const u = ledger.user(p.entry.userId);
     if (!touched.has(p.entry.userId)) {
-      touched.set(p.entry.userId, { hwmNav: u.hwmNav, hwmRexPrice: u.hwmRexPrice, rexUnits: u.rexUnits });
+      touched.set(p.entry.userId, {
+        lots: u.lots.map((l) => ({ ...l })),
+        unitLots: u.unitLots.map((l) => ({ ...l })),
+      });
     }
   }
   const treasuryBefore = ledger.treasuryUnits;
@@ -166,9 +247,8 @@ export function crystallizeEpoch(
   } catch (e) {
     for (const [userId, snap] of touched) {
       const u = ledger.user(userId);
-      u.hwmNav = snap.hwmNav;
-      u.hwmRexPrice = snap.hwmRexPrice;
-      u.rexUnits = snap.rexUnits;
+      u.lots = snap.lots;
+      u.unitLots = snap.unitLots;
     }
     ledger.treasuryUnits = treasuryBefore;
     throw e;
@@ -181,7 +261,8 @@ export function crystallizeEpoch(
   return { entries, referrerUsdAggregate };
 }
 
-/** §4.1/§3.5 — fee settled at withdraw for stream A on the CURRENT nav. */
-export function withdrawFeeUsd(shares: number, nav: number, hwmNav: number): number {
-  return crystallizeStreamA(shares, nav, hwmNav).feeUsd;
+/** §4.1/§3.5 — fee settled at withdraw for stream A on the CURRENT nav,
+ *  summed per lot (each lot pays only above its own mark). */
+export function withdrawFeeUsd(lots: Lot[], nav: number): number {
+  return crystallizeLotsA(lots, nav).feeUsd;
 }

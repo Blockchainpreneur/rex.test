@@ -152,6 +152,12 @@ export class DepositTracker {
   ): { state: DepositState; nextRetryInMs: number | null } {
     const row = this.bySig.get(txSignature);
     if (!row) throw new Error('recordFailure: unknown deposit');
+    // Terminal legs are immutable: a settled/active/alerted leg must never be
+    // retried (double-swap) nor demoted to ALERT — the FSM forbids both.
+    const cur = leg === 'trade' ? row.tradeLeg : row.rexLeg;
+    if (cur === 'ALERT' || cur === 'ACTIVE' || cur === 'REX_SETTLED') {
+      return { state: cur, nextRetryInMs: null };
+    }
     const retries = leg === 'trade' ? (row.retries += 1) : (row.rexRetries += 1);
     if (retries >= MAX_RETRIES) {
       if (leg === 'trade') row.tradeLeg = 'ALERT';

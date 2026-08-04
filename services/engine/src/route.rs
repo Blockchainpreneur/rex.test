@@ -196,16 +196,24 @@ async fn sell_fee_inputs(
             // may be replica lag right after a landed buy: re-read once before
             // trusting None. Only a CONFIRMED double-None zeroes the mirror
             // and turns the sell vacuous; a recovered read proceeds normally.
-            let mirror_says_held =
-                db.get_position(&owner_s, job.sid, &mint_s)?.is_some_and(|(q, _)| q > 0);
-            if mirror_says_held {
-                if let Ok(Some(p)) = chain.position(&job.vault_owner, job.sid, &job.mint).await {
-                    db.upsert_position(&owner_s, job.sid, &mint_s, p.qty, p.wac)?;
-                    let loss_carry = match chain.subscription(&job.vault_owner, job.sid).await {
-                        Ok(Some(s)) => s.loss_carry,
-                        _ => 0,
-                    };
-                    return Ok(Some((PositionState { qty: p.qty, wac: p.wac }, loss_carry)));
+            let mirror_held = db.get_position(&owner_s, job.sid, &mint_s)?.filter(|(q, _)| *q > 0);
+            if let Some((mq, mw)) = mirror_held {
+                let loss_carry = match chain.subscription(&job.vault_owner, job.sid).await {
+                    Ok(Some(s)) => s.loss_carry,
+                    _ => 0,
+                };
+                match chain.position(&job.vault_owner, job.sid, &job.mint).await {
+                    Ok(Some(p)) => {
+                        db.upsert_position(&owner_s, job.sid, &mint_s, p.qty, p.wac)?;
+                        return Ok(Some((PositionState { qty: p.qty, wac: p.wac }, loss_carry)));
+                    }
+                    // Err on the re-read is NOT a confirmed double-None: sell
+                    // from the mirror estimate rather than dropping a real
+                    // sell ("sells are never skipped" beats mirror precision).
+                    Err(_) => {
+                        return Ok(Some((PositionState { qty: mq, wac: mw }, loss_carry)));
+                    }
+                    Ok(None) => {} // confirmed double-None — fall through to zeroing
                 }
             }
             // Authoritative: nothing held on-chain. Zero any ghost mirror row
