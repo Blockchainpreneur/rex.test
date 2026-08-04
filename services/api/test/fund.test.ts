@@ -271,6 +271,11 @@ describe('TWAP planning (§1.3, §4.3, §5)', () => {
     expect(lo.intervalS).toBeCloseTo(42);
     expect(hi.intervalS).toBeCloseTo(78);
   });
+  it('the 0.5% hard rule beats upward jitter on a cap-sized tranche', () => {
+    const cap = 13_560 * 0.005; // 67.8
+    const r = randomizeTranche(cap, 60, 1, 0.5, 13_560); // +15% jitter requested
+    expect(r.trancheUsd).toBeCloseTo(cap); // clamped — never breaches §1.3
+  });
   it('dynamic deposit cap = 2% of reserve (§5)', () => {
     expect(depositCapUsd(13_560)).toBeCloseTo(271.2);
   });

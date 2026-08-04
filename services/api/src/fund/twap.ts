@@ -28,16 +28,23 @@ export function nextTrancheUsd(remainingUsd: number, currentReserveUsd: number):
 
 /** §4.3 anti-sandwich — randomize interval ±30% and size ±15%. `r` values in
  *  [0,1) are injected (Jito-bundled execution upstream; no Math.random in
- *  accounting code). */
+ *  accounting code). The §1.3 hard rule WINS over the jitter: the randomized
+ *  size is clamped to 0.5% of the current reserve, so upward jitter on a
+ *  cap-sized tranche can never breach the impact ceiling. */
 export function randomizeTranche(
   trancheUsd: number,
   intervalS: number,
   rSize: number,
   rInterval: number,
+  currentReserveUsd?: number,
 ): { trancheUsd: number; intervalS: number } {
   const sizeJitter = 1 + (rSize * 2 - 1) * 0.15;
   const intervalJitter = 1 + (rInterval * 2 - 1) * 0.3;
-  return { trancheUsd: trancheUsd * sizeJitter, intervalS: Math.max(1, intervalS * intervalJitter) };
+  let size = trancheUsd * sizeJitter;
+  if (currentReserveUsd !== undefined) {
+    size = Math.min(size, currentReserveUsd * TRANCHE_RESERVE_FRAC);
+  }
+  return { trancheUsd: size, intervalS: Math.max(1, intervalS * intervalJitter) };
 }
 
 /** §5 — dynamic per-user deposit cap while the pool is shallow. */
