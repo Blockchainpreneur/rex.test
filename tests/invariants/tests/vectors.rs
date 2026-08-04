@@ -33,7 +33,7 @@ fn t1_losing_sell_builds_carry_no_fee() {
 }
 
 #[test]
-fn t2_referred_profit_nets_carry_and_splits_20_5() {
+fn t2_referred_profit_nets_carry_and_splits_25_5() {
     // Continues T1: carry = 0.1 SOL.
     let pos = apply_buy(PositionState::EMPTY, Q2, 5 * SOL / 10).unwrap();
     assert_eq!(pos.wac, 1_000_000_000_000u128);
@@ -41,9 +41,10 @@ fn t2_referred_profit_nets_carry_and_splits_20_5() {
     let out = apply_sell(pos, Q2, 11 * SOL / 10, SOL / 10, true).unwrap();
     assert_eq!(out.realized, 6 * (SOL as i128) / 10); // 0.6
     assert_eq!(out.taxable, 5 * SOL / 10); // 0.5 after 0.1 carry
-    assert_eq!(out.to_collector, SOL / 10); // 0.100
+    // §1.1 v2: total 3000 bps — referred splits 2500 collector + 500 referrer.
+    assert_eq!(out.to_collector, 125 * SOL / 1000); // 0.125
     assert_eq!(out.to_referrer, 25 * SOL / 1000); // 0.025
-    assert_eq!(out.user_credit, 975 * SOL / 1000); // 0.975
+    assert_eq!(out.user_credit, 950 * SOL / 1000); // 0.950
     assert_eq!(out.loss_carry_after, 0);
     // I1 exact:
     assert_eq!(out.user_credit + out.to_collector + out.to_referrer, 11 * SOL / 10);
@@ -53,9 +54,10 @@ fn t2_referred_profit_nets_carry_and_splits_20_5() {
 fn t2_non_referred_same_path() {
     let pos = apply_buy(PositionState::EMPTY, Q2, 5 * SOL / 10).unwrap();
     let out = apply_sell(pos, Q2, 11 * SOL / 10, SOL / 10, false).unwrap();
-    assert_eq!(out.to_collector, SOL / 10); // 0.100
+    // §1.1 v2: non-referred pays the same 3000 bps total.
+    assert_eq!(out.to_collector, 150 * SOL / 1000); // 0.150
     assert_eq!(out.to_referrer, 0);
-    assert_eq!(out.user_credit, SOL); // 1.000
+    assert_eq!(out.user_credit, 950 * SOL / 1000); // 0.950
     assert_eq!(out.loss_carry_after, 0);
 }
 

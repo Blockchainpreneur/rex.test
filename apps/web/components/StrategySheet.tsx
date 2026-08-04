@@ -23,7 +23,9 @@ import { prepareSignSend } from '@/lib/tx';
 import Sheet from './Sheet';
 import { AreaChart } from './ui';
 
-const MIN_ALLOC_SOL = 0.25;
+// No funding minimum (user directive 2026-08-04): tiny testers allocate freely.
+const MIN_ALLOC_SOL = 0.001;
+const DEFAULT_ALLOC_SOL = 0.25; // stepper starting point for normal wallets
 const STEP_SOL = 0.25;
 
 export default function StrategySheet({
@@ -57,7 +59,9 @@ export default function StrategySheet({
   const subscribed = allocSol > 0;
   const maxAllocSol = vault.freeSol + allocSol;
 
-  const [amount, setAmount] = useState(() => (subscribed ? allocSol : MIN_ALLOC_SOL));
+  const [amount, setAmount] = useState(() =>
+    subscribed ? allocSol : Math.max(MIN_ALLOC_SOL, Math.min(DEFAULT_ALLOC_SOL, maxAllocSol)),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

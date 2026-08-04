@@ -10,7 +10,11 @@ use std::str::FromStr;
 
 pub const LAMPORTS_PER_SOL: u64 = 1_000_000_000;
 /// PRD §2.3 — buys below this are skipped with a SKIP_DUST fill row.
-pub const DUST_FLOOR_LAMPORTS: u64 = 20_000_000; // 0.02 SOL
+/// Env-tunable (DUST_FLOOR_LAMPORTS) so tiny tester wallets still copy;
+/// default keeps the mainnet-conservative 0.02 SOL.
+pub static DUST_FLOOR_LAMPORTS: std::sync::LazyLock<u64> = std::sync::LazyLock::new(|| {
+    std::env::var("DUST_FLOOR_LAMPORTS").ok().and_then(|v| v.parse().ok()).unwrap_or(20_000_000)
+});
 /// PRD §4.2 — leader deltas below this are discarded (dust / phantom-copy trap).
 pub const EXTRACT_MIN_SOL_DELTA: u64 = 10_000_000; // 0.01 SOL
 /// PRD §4.3 — impact cap for buy fan-out, bps of pool SOL reserve.

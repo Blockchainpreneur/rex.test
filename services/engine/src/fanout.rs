@@ -112,7 +112,7 @@ async fn fan_out_buys(fill: Arc<LeaderFill>, chain: &Chain, db: &Db) -> Result<V
         let raw = (leader_notional as f64 * ratio) as u64;
         let headroom = allocation.saturating_sub(deployed);
         let notional = raw.min(headroom);
-        if notional < DUST_FLOOR_LAMPORTS {
+        if notional < *DUST_FLOOR_LAMPORTS {
             db.insert_fill(&skip_dust_row(&fill, &owner_s, notional))?;
             continue;
         }
@@ -132,7 +132,7 @@ async fn fan_out_buys(fill: Arc<LeaderFill>, chain: &Chain, db: &Db) -> Result<V
             for mut c in cands {
                 c.notional =
                     ((c.notional as u128) * IMPACT_CAP_BPS as u128 / impact_bps) as u64;
-                if c.notional < DUST_FLOOR_LAMPORTS {
+                if c.notional < *DUST_FLOOR_LAMPORTS {
                     db.insert_fill(&skip_dust_row(&fill, &c.owner_s, c.notional))?;
                 } else {
                     kept.push(c);

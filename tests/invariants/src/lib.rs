@@ -16,7 +16,7 @@ use solana_sdk::pubkey::Pubkey;
 use std::str::FromStr;
 
 pub const LAMPORTS_PER_SOL: u64 = 1_000_000_000;
-pub const MIN_RESERVE: u64 = 50_000_000; // 0.05 SOL
+pub const MIN_RESERVE: u64 = 10_000_000; // 0.01 SOL (mirrors program state.rs)
 pub const MIN_ALLOCATION: u64 = 250_000_000; // 0.25 SOL
 
 pub fn rexfun_id() -> Pubkey {

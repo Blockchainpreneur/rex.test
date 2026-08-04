@@ -3,8 +3,8 @@
 
 use anchor_lang::prelude::*;
 
-pub const MIN_RESERVE_LAMPORTS: u64 = 50_000_000; // 0.05 SOL
-pub const MIN_ALLOCATION_LAMPORTS: u64 = 250_000_000; // 0.25 SOL
+pub const MIN_RESERVE_LAMPORTS: u64 = 10_000_000; // 0.01 SOL (rent buffer; no funding minimum — user directive 2026-08-04)
+pub const MIN_ALLOCATION_LAMPORTS: u64 = 1_000_000; // 0.001 SOL — effectively no minimum (tester-friendly, user directive 2026-08-04)
 pub const MAX_EXECUTORS: usize = 4;
 pub const SECONDS_PER_DAY: i64 = 86_400;
 
@@ -45,7 +45,7 @@ pub struct Vault {
     /// Immutable after init (I7); != owner.
     pub referrer: Option<Pubkey>,
     pub bump: u8,
-    pub min_reserve: u64, // = 50_000_000
+    pub min_reserve: u64, // = MIN_RESERVE_LAMPORTS at init
     /// 0 ⇒ auto: effective cap = 3 × alloc_total per UTC day.
     pub daily_cap: u64,
     pub daily_used: u64,

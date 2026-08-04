@@ -132,8 +132,9 @@ fn subscribe_gates() {
     let mut env = Env::new();
     let user = env.new_user(None, 1);
     let upk = user.pubkey();
+    // §min v2 (no funding minimum): floor is now 0.001 SOL — probe below it.
     expect_err(
-        send_tx(&mut env.svm, &[ix::subscribe(&upk, 1, SOL / 10)], &[&user]),
+        send_tx(&mut env.svm, &[ix::subscribe(&upk, 1, 100_000)], &[&user]),
         "AllocationTooSmall",
     );
     expect_err(

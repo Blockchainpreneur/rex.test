@@ -4,9 +4,9 @@ export const REXFUN_VAULT_PROGRAM_ID = new PublicKey('AnaAkEFCfU3BK4QnPq9PqkXLgK
 export const TEST_AMM_PROGRAM_ID = new PublicKey('BaFepAr14EsgngXvXRqcYbkHNM3fjhobdwABTqyw8CBi');
 
 export const LAMPORTS_PER_SOL = 1_000_000_000n;
-export const MIN_RESERVE_LAMPORTS = 50_000_000n; // 0.05 SOL
-export const MIN_ALLOCATION_LAMPORTS = 250_000_000n; // 0.25 SOL
-export const DUST_FLOOR_LAMPORTS = 20_000_000n; // 0.02 SOL buy skip
+export const MIN_RESERVE_LAMPORTS = 10_000_000n; // 0.01 SOL rent buffer
+export const MIN_ALLOCATION_LAMPORTS = 1_000_000n; // 0.001 SOL — no funding minimum (user directive 2026-08-04)
+export const DUST_FLOOR_LAMPORTS = 1_000_000n; // 0.001 SOL buy skip (devnet default; engine env-tunable)
 export const PERF_BPS = 3000n; // TOTAL performance fee on taxable (§1.1 v2)
 export const REFERRAL_BPS = 500n;
 export const COPY_CAP_USD = 750;
