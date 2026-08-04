@@ -50,6 +50,44 @@ export default function Home({
         </button>
       </header>
 
+      {/* refer & earn — hero banner (user directive 2026-08-03): $10 + 5% of
+          all-time profits per funded invite; opens the referrals sheet
+          (guests are routed to the wallet modal by AppShell) */}
+      <button
+        type="button"
+        className="refer-banner"
+        data-testid="refer-banner"
+        aria-label="Referral program — invite friends and earn"
+        onClick={() => onOpenSheet({ kind: 'referrals' })}
+      >
+        <div className="min-w-0">
+          <span className="refer-title block">Refer &amp; earn</span>
+          <span className="refer-sub block">
+            <b>$10</b> for every friend who funds — plus <b>5%</b> of their profits, for life.
+          </span>
+          <span className="refer-cta">
+            Start earning
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M5 12h14" /><path d="m13 6 6 6-6 6" />
+            </svg>
+          </span>
+        </div>
+        <span className="refer-gift" aria-hidden="true">
+          <svg width="82" height="82" viewBox="0 0 96 96" fill="none">
+            {/* glass gift box */}
+            <rect x="18" y="40" width="52" height="38" rx="7" fill="rgba(74,222,128,0.12)" stroke="rgba(255,255,255,0.85)" strokeWidth="2.6" />
+            <rect x="14" y="28" width="60" height="14" rx="6" fill="rgba(74,222,128,0.2)" stroke="rgba(255,255,255,0.85)" strokeWidth="2.6" />
+            <path d="M44 28v50M44 28c-8 0-14-4-14-9 0-4 3-6 7-6 5 0 7 8 7 15Zm0 0c8 0 14-4 14-9 0-4-3-6-7-6-5 0-7 8-7 15Z" stroke="rgba(255,255,255,0.85)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+            {/* coin sliding out */}
+            <circle cx="72" cy="66" r="15" fill="#12150c" stroke="#4ade80" strokeWidth="2.6" />
+            <path d="M72 59v14M76 61.5c-1-1.2-2.4-1.8-4-1.8-2.4 0-4.2 1.3-4.2 3.2 0 4.2 8.4 2 8.4 6.1 0 1.9-1.8 3.2-4.2 3.2-1.6 0-3-.6-4-1.8" stroke="#4ade80" strokeWidth="2.2" strokeLinecap="round" />
+            {/* sparkles */}
+            <path d="M14 16l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6Z" fill="rgba(74,222,128,0.9)" />
+            <path d="M82 10l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2Z" fill="rgba(255,255,255,0.8)" />
+          </svg>
+        </span>
+      </button>
+
       {/* balance — discreet single row; Fund is the only CTA */}
       <section className="card flex items-center justify-between gap-3" style={{ padding: '14px 16px' }}>
         <div className="min-w-0">

@@ -39,3 +39,12 @@ test('referrals sheet shows stats and the claim button', async ({ page }) => {
     page.getByText("Earn 5% of your invitees' profits, forever, on-chain."),
   ).toBeVisible();
 });
+
+test('refer & earn banner on Home opens the referrals sheet', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('/');
+  await connectBurner(page);
+
+  await page.getByTestId('refer-banner').click();
+  await expect(page.getByTestId('referral-link')).toContainText('rex.fun/r/abcd1234');
+});

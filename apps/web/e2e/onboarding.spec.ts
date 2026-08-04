@@ -27,6 +27,12 @@ test('guest mode shows the whole app before any wallet', async ({ page }) => {
   // Fund is the ONE CTA — no standalone connect bar (user directive)
   await expect(page.getByTestId('fund')).toBeVisible();
   await expect(page.getByText('Connect wallet', { exact: true })).toHaveCount(0);
+
+  // refer & earn banner tops the page: $10 + 5% of profits per funded invite
+  const banner = page.getByTestId('refer-banner');
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText('$10');
+  await expect(banner).toContainText('5%');
 });
 
 test('leader card: active by default, PnL windows graphed, wallet hidden', async ({ page }) => {
