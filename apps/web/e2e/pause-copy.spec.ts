@@ -10,6 +10,8 @@ test('toggle-off on a subscribed card shows the A5 copy, cancellable', async ({ 
   await page.goto('/');
   await connectBurner(page);
 
+  // devnet strategy cards live on the Strategies tab (Home shows leaders)
+  await page.getByRole('button', { name: 'Strategies' }).click();
   const card = page.getByTestId('strategy-card-1').first();
   await expect(card).toBeVisible();
 
@@ -33,6 +35,7 @@ test('unsubscribe disclosure in the sheet mentions automatic exit and loss-credi
   await page.goto('/');
   await connectBurner(page);
 
+  await page.getByRole('button', { name: 'Strategies' }).click();
   await page.getByRole('button', { name: 'Momentum details' }).click();
   await expect(page.getByTestId('unsubscribe')).toBeVisible();
   await expect(page.getByText(/exits all positions automatically/)).toBeVisible();

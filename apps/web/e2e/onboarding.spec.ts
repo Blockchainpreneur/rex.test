@@ -1,7 +1,8 @@
 // First-run flow (user directive 2026-08-03): no full-screen funding gate.
 // A fresh wallet lands on the explorable Home; the deposit sheet auto-opens
 // ONCE as a dismissible popup (X / backdrop / drag) with the deposit chips
-// and the verbatim REX line.
+// and the verbatim REX line. Home's protagonists are the leader strategies:
+// PnL graphed across 1D/7D/30D/ALL, active by default, wallet never shown.
 
 import { expect, test } from '@playwright/test';
 import { connectBurner, mockApi } from './helpers';
@@ -22,8 +23,28 @@ test('guest mode shows the whole app before any wallet', async ({ page }) => {
 
   await expect(page.getByTestId('total-balance')).toBeVisible();
   await expect(page.getByTestId('total-balance')).toContainText('0.00');
-  await expect(page.getByTestId('strategy-card-1').first()).toBeVisible();
+  await expect(page.getByTestId('leader-card-101')).toBeVisible();
   await expect(page.getByTestId('connect')).toBeVisible();
+});
+
+test('leader card: active by default, PnL windows graphed, wallet hidden', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('/');
+
+  const card = page.getByTestId('leader-card-101');
+  await expect(card).toBeVisible();
+  await expect(card.getByTestId('leader-active-101')).toHaveText(/Active/);
+
+  // 30D is the default window; switching to 1D re-renders figure + chart
+  await expect(card.getByTestId('leader-pnl-101')).toHaveText('+$62.2K');
+  await card.getByTestId('leader-101-win-1D').click();
+  await expect(card.getByTestId('leader-pnl-101')).toHaveText('+$4.4K');
+  await card.getByTestId('leader-101-win-ALL').click();
+  await expect(card.getByTestId('leader-pnl-101')).toHaveText('+$143.3K');
+
+  // the tracked wallet address never reaches the page
+  const html = await page.content();
+  expect(/0x[0-9a-fA-F]{40}/.test(html)).toBe(false);
 });
 
 test('fresh wallet gets the deposit POPUP once — closable, app explorable', async ({ page }) => {
@@ -47,10 +68,10 @@ test('fresh wallet gets the deposit POPUP once — closable, app explorable', as
   await page.getByTestId('sheet-close').click();
   await expect(page.getByTestId('deposit-chip-5')).toHaveCount(0);
   await expect(page.getByTestId('total-balance')).toBeVisible();
-  await expect(page.getByTestId('asset-tile-1')).toBeVisible();
+  await expect(page.getByTestId('leader-card-101')).toBeVisible();
 
-  // reopening is manual (Deposit orb), never forced again
-  await page.getByTestId('tile-deposit').click();
+  // reopening is manual (Fund CTA), never forced again
+  await page.getByTestId('fund').click();
   await expect(page.getByTestId('deposit-chip-5')).toBeVisible();
 });
 

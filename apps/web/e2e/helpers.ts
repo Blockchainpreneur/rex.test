@@ -75,6 +75,25 @@ export function vaultFixture(over: Record<string, unknown> = {}) {
   };
 }
 
+export function leaderFixture(over: Record<string, unknown> = {}) {
+  const ramp = (n: number, scale: number) =>
+    Array.from({ length: n }, (_, i) => Math.sin(i / 4) * scale * 0.2 + i * scale);
+  return {
+    id: 101,
+    name: 'Vector',
+    icon: 'zap',
+    desc: 'Momentum — rides directional expansion with trailing exits',
+    active: true,
+    pnl: { d1: 4_439, d7: 18_204, d30: 62_210, all: 143_305 },
+    series: { d1: ramp(24, 180), d7: ramp(28, 650), d30: ramp(30, 2_100), all: ramp(60, 2_400) },
+    bestWins: [
+      { coin: 'HYPE', pnlUsd: 12_400, ts: Math.floor(Date.now() / 1000) - 86_400 },
+      { coin: 'ETH', pnlUsd: 8_100, ts: Math.floor(Date.now() / 1000) - 172_800 },
+    ],
+    ...over,
+  };
+}
+
 export function referralsFixture(over: Record<string, unknown> = {}) {
   return {
     code: 'abcd1234',
@@ -90,6 +109,7 @@ export function referralsFixture(over: Record<string, unknown> = {}) {
 export interface MockOpts {
   vault?: Record<string, unknown>;
   strategies?: Record<string, unknown>[];
+  leaders?: Record<string, unknown>[];
   trades?: Trade[];
   referrals?: Record<string, unknown>;
   onBind?: (body: { wallet: string; code: string }) => void;
@@ -101,6 +121,9 @@ export async function mockApi(page: Page, opts: MockOpts = {}) {
     const p = url.pathname;
     if (p === '/strategies') {
       return route.fulfill({ json: opts.strategies ?? [strategyFixture()] });
+    }
+    if (p === '/leaders') {
+      return route.fulfill({ json: opts.leaders ?? [leaderFixture()] });
     }
     if (p === '/referrals/bind') {
       opts.onBind?.(route.request().postDataJSON() as { wallet: string; code: string });

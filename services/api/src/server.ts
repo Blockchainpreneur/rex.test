@@ -11,6 +11,7 @@ import { registerActivityRoutes } from './routes/activity.js';
 import { registerPrepareRoutes } from './routes/prepare.js';
 import { registerReferralsRoutes } from './routes/referrals.js';
 import { registerStrategiesRoutes } from './routes/strategies.js';
+import { registerLeadersRoutes } from './routes/leaders.js';
 import { registerVaultRoutes } from './routes/vault.js';
 import { registerStream } from './ws.js';
 
@@ -29,6 +30,7 @@ async function main(): Promise<void> {
   const chain = new Chain();
 
   registerStrategiesRoutes(app, db);
+  registerLeadersRoutes(app);
   registerVaultRoutes(app, db, chain);
   registerActivityRoutes(app, db);
   registerReferralsRoutes(app, db, chain);

@@ -30,6 +30,8 @@ test('referrals sheet shows stats and the claim button', async ({ page }) => {
   await page.goto('/');
   await connectBurner(page);
 
+  // action orbs live on the Wallet tab (user directive 2026-08-03)
+  await page.getByRole('button', { name: 'Wallet', exact: true }).click();
   await page.getByTestId('tile-referrals').click();
   await expect(page.getByTestId('referral-link')).toContainText('rex.fun/r/abcd1234');
   await expect(page.getByTestId('referral-claim')).toBeVisible();

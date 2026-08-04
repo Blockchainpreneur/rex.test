@@ -16,6 +16,21 @@ export interface TradePublic {
   sigExit: string;
 }
 
+/** Live leader strategy — Hyperliquid-tracked, address NEVER exposed. */
+export interface LeaderPublic {
+  id: number;
+  name: string;
+  icon: string;
+  desc: string;
+  active: boolean;
+  /** window PnL in USD */
+  pnl: { d1: number; d7: number; d30: number; all: number };
+  /** cumulative PnL series per window (USD) */
+  series: { d1: number[]; d7: number[]; d30: number[]; all: number[] };
+  /** top closed wins, last 30 days */
+  bestWins: { coin: string; pnlUsd: number; ts: number }[];
+}
+
 export interface StrategyPublic {
   id: number;
   name: string;

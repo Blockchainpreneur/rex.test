@@ -1,24 +1,48 @@
 'use client';
 
-// Wallet tab — address, balances, deposit/withdraw entry points, and settings:
-// theme, currency, privacy, daily share card (default ON, §6.5), disconnect.
+// Wallet tab — the user's personal investment metrics (user directive
+// 2026-08-03: moved here from Home): balance panel with spectral spark and
+// action orbs, daily realized bars, hit-rate ring, 7D realized equity — plus
+// address, settings (theme, currency, privacy, daily share §6.5), disconnect.
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
-import type { VaultPublic } from '@rexfun/shared';
+import type { TradePublic, VaultPublic } from '@rexfun/shared';
 import { useSettings } from '@/lib/store';
-import { fmtSol, fmtUsd, lamportsToSol, MASK, shortAddr } from '@/lib/format';
+import {
+  fmtSol,
+  fmtUsd,
+  lamportsToSol,
+  MASK,
+  realizedDelta,
+  realizedSeries,
+  shortAddr,
+} from '@/lib/format';
 import type { SheetState } from './AppShell';
-import { Icons, Toggle } from './ui';
+import type { Tab } from './TabBar';
+import { AreaChart, BarChart, Icons, Ring, Toggle } from './ui';
+
+const TILES: { id: 'deposit' | 'withdraw' | 'referrals' | 'history'; label: string; icon: (s?: number) => React.ReactNode }[] = [
+  { id: 'deposit', label: 'Deposit', icon: Icons.deposit },
+  { id: 'withdraw', label: 'Withdraw', icon: Icons.withdraw },
+  { id: 'referrals', label: 'Referrals', icon: Icons.referrals },
+  { id: 'history', label: 'History', icon: Icons.history },
+];
+
+const DAY = 86_400;
 
 export default function WalletTab({
   owner,
   vault,
+  trades,
   onOpenSheet,
+  onTab,
 }: {
   owner: string;
   vault: VaultPublic;
+  trades: TradePublic[];
   onOpenSheet: (s: SheetState) => void;
+  onTab: (t: Tab) => void;
 }) {
   const { disconnect } = useWallet();
   const {
@@ -35,6 +59,34 @@ export default function WalletTab({
   const [copied, setCopied] = useState(false);
 
   const totalSol = lamportsToSol(vault.totalBalanceLamports);
+  const nowS = Math.floor(Date.now() / 1000);
+  const delta24 = useMemo(() => realizedDelta(trades, nowS - DAY), [trades, nowS]);
+  const spark7d = useMemo(() => realizedSeries(trades, undefined, nowS - 7 * DAY), [trades, nowS]);
+
+  // daily realized PnL, last 7 calendar days (Apple-Card weekly grammar)
+  const { dayVals, dayLabels } = useMemo(() => {
+    const vals: number[] = [];
+    const labels: string[] = [];
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    for (let d = 6; d >= 0; d--) {
+      const from = Math.floor(startOfToday.getTime() / 1000) - d * DAY;
+      const to = from + DAY;
+      vals.push(
+        trades
+          .filter((t) => t.exitTs >= from && t.exitTs < to)
+          .reduce((acc, t) => acc + t.sizeSol * (t.pnlPct / 100), 0),
+      );
+      labels.push('SMTWTFS'[new Date(from * 1000).getDay()]);
+    }
+    return { dayVals: vals, dayLabels: labels };
+  }, [trades]);
+
+  // personal hit rate — % of completed copies closed in profit
+  const hitRate = useMemo(() => {
+    if (trades.length === 0) return null;
+    return (trades.filter((t) => t.pnlPct > 0).length / trades.length) * 100;
+  }, [trades]);
 
   const copyAddr = async () => {
     try {
@@ -46,25 +98,73 @@ export default function WalletTab({
     }
   };
 
+  const openTile = (id: (typeof TILES)[number]['id']) => {
+    if (id === 'history') onTab('activity');
+    else onOpenSheet({ kind: id });
+  };
+
   return (
     <div className="stagger flex flex-col pb-6" style={{ gap: 'var(--gap)' }}>
       <header className="flex items-center justify-between py-2">
         <h1 className="t-section">Wallet</h1>
       </header>
 
-      <button type="button" className="card flex items-center justify-between" onClick={() => void copyAddr()}>
-        <span className="t-metric">{shortAddr(owner)}</span>
-        <span className="t-label flex items-center gap-1">
-          {copied ? 'Copied' : 'Copy'} {Icons.copy(14)}
-        </span>
-      </button>
+      {owner && (
+        <button type="button" className="card flex items-center justify-between" onClick={() => void copyAddr()}>
+          <span className="t-metric">{shortAddr(owner)}</span>
+          <span className="t-label flex items-center gap-1">
+            {copied ? 'Copied' : 'Copy'} {Icons.copy(14)}
+          </span>
+        </button>
+      )}
+
+      {/* balance panel — figure + delta + spectral spark + action orbs */}
+      <section className="card flex flex-col" style={{ gap: 14, padding: 18 }}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="t-label">Total Balance</span>
+              <button
+                type="button"
+                aria-label="Toggle privacy"
+                className="text-2"
+                onClick={togglePrivacy}
+              >
+                {privacy ? Icons.eyeOff(15) : Icons.eye(15)}
+              </button>
+            </div>
+            <button type="button" aria-label="Toggle currency" className="text-left" onClick={toggleCurrency}>
+              <span className="t-balance block" style={{ fontSize: 32 }}>
+                {privacy ? MASK : currency === 'usd' ? fmtUsd(totalSol * solPrice) : fmtSol(totalSol)}
+              </span>
+            </button>
+            <span className={`t-label mt-0.5 block ${delta24 >= 0 ? 'pnl-pos' : 'pnl-neg'}`}>
+              {privacy ? MASK : `${fmtSol(delta24, { sign: true })} · 24h`}
+            </span>
+          </div>
+          <div style={{ width: 128, flexShrink: 0, paddingTop: 6 }}>
+            <AreaChart data={privacy ? [0, 0] : spark7d} width={128} height={52} variant="spectral" />
+          </div>
+        </div>
+
+        <div className="flex items-start" style={{ gap: 8 }}>
+          {TILES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className="action-orb"
+              data-testid={`tile-${t.id}`}
+              onClick={() => openTile(t.id)}
+            >
+              <span className="orb">{t.icon(20)}</span>
+              <span className="t-label" style={{ fontSize: 11 }}>{t.label}</span>
+            </button>
+          ))}
+        </div>
+      </section>
 
       <div className="card flex flex-col gap-1">
-        <span className="t-label">Total Balance</span>
-        <span className="t-balance" style={{ fontSize: 32 }}>
-          {privacy ? MASK : currency === 'usd' ? fmtUsd(totalSol * solPrice) : fmtSol(totalSol)}
-        </span>
-        <div className="mt-1 flex items-center justify-between">
+        <div className="flex items-center justify-between">
           <span className="t-label">Free SOL</span>
           <span className="t-metric">{privacy ? MASK : fmtSol(vault.freeSol)}</span>
         </div>
@@ -76,14 +176,30 @@ export default function WalletTab({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <button type="button" className="btn" onClick={() => onOpenSheet({ kind: 'deposit' })}>
-          Deposit
-        </button>
-        <button type="button" className="btn btn-ghost" onClick={() => onOpenSheet({ kind: 'withdraw' })}>
-          Withdraw
-        </button>
-      </div>
+      {/* performance instruments — bars + ring, figures over words */}
+      <section className="grid grid-cols-5" style={{ gap: 'var(--gap)' }}>
+        <div className="card col-span-3 flex flex-col justify-between gap-2" style={{ padding: 14 }}>
+          <span className="stat-label">Realized · Daily</span>
+          <BarChart values={privacy ? dayVals.map(() => 0) : dayVals} labels={dayLabels} height={92} />
+        </div>
+        <div className="card col-span-2 flex flex-col items-center justify-center gap-1" style={{ padding: 14 }}>
+          <Ring
+            value={hitRate ?? 0}
+            size={104}
+            figure={privacy ? MASK : hitRate == null ? '—' : `${hitRate.toFixed(0)}%`}
+            label="Hit rate"
+          />
+        </div>
+      </section>
+
+      {/* 7D growth panorama — realized equity, discrete steps (§6.1) */}
+      <section className="card flex flex-col gap-2" style={{ padding: 14 }}>
+        <div className="flex items-center justify-between">
+          <span className="stat-label">Realized equity · 7D</span>
+          <span className="pill">Live</span>
+        </div>
+        <AreaChart data={privacy ? [0, 0] : spark7d} width={358} height={84} />
+      </section>
 
       <h2 className="t-section mt-2">Settings</h2>
       <div className="card flex flex-col gap-4">
@@ -115,9 +231,11 @@ export default function WalletTab({
         </div>
       </div>
 
-      <button type="button" className="btn btn-danger-text" onClick={() => void disconnect()}>
-        Disconnect
-      </button>
+      {owner && (
+        <button type="button" className="btn btn-danger-text" onClick={() => void disconnect()}>
+          Disconnect
+        </button>
+      )}
     </div>
   );
 }
