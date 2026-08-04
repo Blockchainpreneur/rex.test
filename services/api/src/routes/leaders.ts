@@ -93,7 +93,7 @@ function windowSeries(buckets: PortfolioBucket[], key: string): number[] {
 
 function windowPnl(series: number[]): number {
   if (series.length === 0) return 0;
-  return series[series.length - 1] - series[0];
+  return (series[series.length - 1] ?? 0) - (series[0] ?? 0);
 }
 
 /** window return % = window PnL over equity at window start. The all-time
@@ -105,16 +105,17 @@ function windowPct(buckets: PortfolioBucket[], key: string, pnl: number): number
   );
   if (equity.length === 0) return 0;
   const base =
-    key === 'allTime'
+    (key === 'allTime'
       ? [...equity].sort((a, b) => a - b)[Math.floor(equity.length / 2)]
-      : equity[0];
+      : equity[0]) ?? 0;
+  if (base <= 0) return 0;
   return (pnl / base) * 100;
 }
 
 /** latest known account equity across buckets (0 if unknown) */
 function latestEquity(buckets: PortfolioBucket[]): number {
   const eq = nums(buckets.find((x) => x[0] === 'allTime')?.[1]?.accountValueHistory);
-  return eq.length ? eq[eq.length - 1] : 0;
+  return eq.length ? (eq[eq.length - 1] ?? 0) : 0;
 }
 
 interface Fill {
@@ -165,7 +166,7 @@ export function toPublic(cfg: LeaderCfg, buckets: PortfolioBucket[], fills: Fill
     d1: windowPnl(series.d1),
     d7: windowPnl(series.d7),
     d30: windowPnl(series.d30),
-    all: series.all.length ? series.all[series.all.length - 1] : 0,
+    all: series.all.length ? (series.all[series.all.length - 1] ?? 0) : 0,
   };
   return {
     id: cfg.id,

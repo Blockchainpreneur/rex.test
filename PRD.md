@@ -349,6 +349,9 @@ M5.5 matrix (devnet, scripted):
 ---
 
 ## 11. M6-only pendings (nothing here blocks the devnet build)
+> **M6 blueprint completo: `PRD-MAINNET.md`** (spec user 2026-08-04 — fondeo Phantom→TWAP REX→
+> CCTP→HL unificada con participaciones/NAV, fees dual-stream HWM, referidos §7). Gana sobre
+> este PRD para el producto mainnet; resuelve el punto 4 de abajo (30% total, 25/5 referido).
 1. Real `FEE_COLLECTOR` pubkey (devnet: `collector_dev`).
 2. Real strategy wallets + names + bands + `max_aum` from their 90d liquidity profiles (devnet: 3 synth strategies).
 3. Real REX routing venue check — bonding curve vs PumpSwap migration state of `CmQJ…pump` (devnet: REXdev pool).

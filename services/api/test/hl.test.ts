@@ -98,7 +98,7 @@ describe('markPool — aggregates only', () => {
     expect(m.equityUsd).toBeCloseTo(1040);
     expect(m.usdcFree).toBeCloseTo(1000 - (100 + 100 + 400));
     expect(m.perLeader.map((l) => l.leaderId)).toEqual([101, 103]);
-    const l101 = m.perLeader[0];
+    const l101 = m.perLeader[0]!;
     expect(l101.openNotionalUsd).toBeCloseTo(200);
     expect(l101.copies).toBe(4);
     // aggregates carry NO coin names

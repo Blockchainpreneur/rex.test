@@ -1,0 +1,73 @@
+// PRD-MAINNET §1.3 + §4.3 + §5 — TWAP execution planning against the REX
+// pool. Hard rule: NO single tranche exceeds 0.5% of the CURRENT reserve
+// (re-read before every tranche — it moves with our own buys).
+
+import { DEPOSIT_CAP_RESERVE_FRAC, TRANCHE_RESERVE_FRAC } from './types.js';
+
+export interface TwapPlan {
+  nTranches: number;
+  /** Base interval seconds BEFORE ±30% randomization. */
+  intervalS: number;
+  maxTrancheUsd: number;
+}
+
+/** §1.3 (deposits: horizon 300s) / §4.3 (withdraw residual: horizon 600s). */
+export function planTwap(amountUsd: number, reserveUsd: number, horizonS: number): TwapPlan {
+  if (!(amountUsd > 0)) return { nTranches: 0, intervalS: 0, maxTrancheUsd: 0 };
+  if (!(reserveUsd > 0)) throw new Error('planTwap: bad reserve');
+  const maxTrancheUsd = reserveUsd * TRANCHE_RESERVE_FRAC;
+  const nTranches = Math.ceil(amountUsd / maxTrancheUsd);
+  const intervalS = Math.max(30, horizonS / nTranches);
+  return { nTranches, intervalS, maxTrancheUsd };
+}
+
+/** Size of the NEXT tranche given the freshly re-read reserve. */
+export function nextTrancheUsd(remainingUsd: number, currentReserveUsd: number): number {
+  return Math.min(remainingUsd, currentReserveUsd * TRANCHE_RESERVE_FRAC);
+}
+
+/** §4.3 anti-sandwich — randomize interval ±30% and size ±15%. `r` values in
+ *  [0,1) are injected (Jito-bundled execution upstream; no Math.random in
+ *  accounting code). */
+export function randomizeTranche(
+  trancheUsd: number,
+  intervalS: number,
+  rSize: number,
+  rInterval: number,
+): { trancheUsd: number; intervalS: number } {
+  const sizeJitter = 1 + (rSize * 2 - 1) * 0.15;
+  const intervalJitter = 1 + (rInterval * 2 - 1) * 0.3;
+  return { trancheUsd: trancheUsd * sizeJitter, intervalS: Math.max(1, intervalS * intervalJitter) };
+}
+
+/** §5 — dynamic per-user deposit cap while the pool is shallow. */
+export function depositCapUsd(reserveUsd: number): number {
+  return reserveUsd * DEPOSIT_CAP_RESERVE_FRAC;
+}
+
+export interface WithdrawRexSources {
+  /** User's own attributed units — transferred as-is, ZERO AMM impact. */
+  fromUserUnits: bigint;
+  /** Served from treasury inventory at the 30-min TWAP oracle price. */
+  fromTreasuryUnits: bigint;
+  /** USD that must be bought on-market via §1.3 TWAP (residual only). */
+  residualUsd: number;
+}
+
+/** §4.3 source cascade for the trading-side USD of a withdrawal. The user's
+ *  own REX (source 1) never touches this function — it transfers directly.
+ *  Prices here are the TWAP-30min oracle, never spot. */
+export function withdrawRexSources(
+  tradingUsd: number,
+  userUnits: bigint,
+  treasuryUnits: bigint,
+  twap30PriceUsdPerRex: number,
+  rexBase: bigint,
+): WithdrawRexSources {
+  if (!(twap30PriceUsdPerRex > 0)) throw new Error('withdrawRexSources: bad price');
+  const treasuryUsd = (Number(treasuryUnits) / Number(rexBase)) * twap30PriceUsdPerRex;
+  const coveredUsd = Math.min(tradingUsd, treasuryUsd);
+  const fromTreasuryUnits = BigInt(Math.floor((coveredUsd / twap30PriceUsdPerRex) * Number(rexBase)));
+  const residualUsd = Math.max(0, tradingUsd - coveredUsd);
+  return { fromUserUnits: userUnits, fromTreasuryUnits, residualUsd };
+}
