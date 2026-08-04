@@ -1,10 +1,11 @@
 'use client';
 
 // LeaderCard — a live leader strategy (user directive 2026-08-03): icon +
-// name + one-line strategy description, always-on indicator, PnL graphed
-// across 1D / 7D / 30D / ALL, and the best win of the last 30 days.
-// Wallet addresses never reach this layer — the API redaction guard
-// hard-fails any payload that contains one.
+// name + one-line strategy description, always-on indicator, and RETURNS as
+// the headline — % is the big figure, dollars stay small. PnL graphed across
+// 1D / 7D / 30D / ALL; best operation of the month as a pill (side + coin +
+// its return % + its dollar PnL). Wallet addresses never reach this layer —
+// the API redaction guard hard-fails any payload that contains one.
 
 import { useState } from 'react';
 import type { LeaderPublic } from '@rexfun/shared';
@@ -19,6 +20,12 @@ const WINDOWS: { key: Win; label: string }[] = [
   { key: 'all', label: 'ALL' },
 ];
 
+/** signed % — one decimal under 100, whole numbers above */
+export function fmtPctSigned(pct: number): string {
+  const sign = pct < 0 ? '' : '+';
+  return `${sign}${Math.abs(pct) >= 100 ? pct.toFixed(0) : pct.toFixed(1)}%`;
+}
+
 /** compact signed USD — $61.9K reads faster than $61,923.41 on a card */
 export function fmtUsdCompact(usd: number): string {
   const abs = Math.abs(usd);
@@ -28,16 +35,17 @@ export function fmtUsdCompact(usd: number): string {
       ? `${(abs / 1_000_000).toFixed(2)}M`
       : abs >= 1_000
         ? `${(abs / 1_000).toFixed(1)}K`
-        : abs.toFixed(2);
+        : abs.toFixed(0);
   return `${sign}$${s}`;
 }
 
 export default function LeaderCard({ leader }: { leader: LeaderPublic }) {
   const [win, setWin] = useState<Win>('d30');
   const icon = (Icons as Record<string, (s?: number) => React.ReactNode>)[leader.icon] ?? Icons.zap;
-  const pnl = leader.pnl[win];
+  const pct = leader.pnlPct[win];
+  const usd = leader.pnl[win];
   const series = leader.series[win];
-  const up = pnl >= 0;
+  const up = pct >= 0;
   const bestWin = leader.bestWins[0];
 
   return (
@@ -71,15 +79,21 @@ export default function LeaderCard({ leader }: { leader: LeaderPublic }) {
         </div>
       </div>
 
-      <div className="flex items-end justify-between gap-2">
-        <span
-          className={`t-balance ${up ? 'pnl-pos' : 'pnl-neg'}`}
-          style={{ fontSize: 26 }}
-          data-testid={`leader-pnl-${leader.id}`}
-        >
-          {fmtUsdCompact(pnl)}
-        </span>
-        <div className="flex" style={{ gap: 6 }} role="tablist" aria-label={`${leader.name} PnL window`}>
+      {/* returns headline: % big, dollars small — wraps cleanly on narrow screens */}
+      <div className="flex flex-wrap items-end justify-between" style={{ gap: 8, rowGap: 10 }}>
+        <div className="min-w-0">
+          <span
+            className={`t-balance block ${up ? 'pnl-pos' : 'pnl-neg'}`}
+            style={{ fontSize: 28, lineHeight: 1.05 }}
+            data-testid={`leader-pnl-${leader.id}`}
+          >
+            {fmtPctSigned(pct)}
+          </span>
+          <span className="t-label block" style={{ fontSize: 11 }} data-testid={`leader-usd-${leader.id}`}>
+            {fmtUsdCompact(usd)} USD
+          </span>
+        </div>
+        <div className="flex" style={{ gap: 5 }} role="tablist" aria-label={`${leader.name} PnL window`}>
           {WINDOWS.map((w) => (
             <button
               key={w.key}
@@ -88,7 +102,7 @@ export default function LeaderCard({ leader }: { leader: LeaderPublic }) {
               aria-selected={win === w.key}
               aria-pressed={win === w.key}
               className="chip"
-              style={{ padding: '4px 10px', fontSize: 11 }}
+              style={{ padding: '4px 9px', fontSize: 11 }}
               data-testid={`leader-${leader.id}-win-${w.label}`}
               onClick={() => setWin(w.key)}
             >
@@ -106,10 +120,16 @@ export default function LeaderCard({ leader }: { leader: LeaderPublic }) {
       />
 
       {bestWin && (
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <span className="stat-label">Best win · 30D</span>
-          <span className="pill">
-            {bestWin.coin} <span className="pnl-pos">{fmtUsdCompact(bestWin.pnlUsd)}</span>
+          <span className="pill" data-testid={`leader-bestwin-${leader.id}`}>
+            {bestWin.side} {bestWin.coin}
+            <strong className="pnl-pos" style={{ marginLeft: 6 }}>
+              {fmtPctSigned(bestWin.pnlPct)}
+            </strong>
+            <span className="t-label" style={{ marginLeft: 6, fontSize: 10 }}>
+              {fmtUsdCompact(bestWin.pnlUsd)}
+            </span>
           </span>
         </div>
       )}

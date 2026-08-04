@@ -24,7 +24,9 @@ test('guest mode shows the whole app before any wallet', async ({ page }) => {
   await expect(page.getByTestId('total-balance')).toBeVisible();
   await expect(page.getByTestId('total-balance')).toContainText('0.00');
   await expect(page.getByTestId('leader-card-101')).toBeVisible();
-  await expect(page.getByTestId('connect')).toBeVisible();
+  // Fund is the ONE CTA — no standalone connect bar (user directive)
+  await expect(page.getByTestId('fund')).toBeVisible();
+  await expect(page.getByText('Connect wallet', { exact: true })).toHaveCount(0);
 });
 
 test('leader card: active by default, PnL windows graphed, wallet hidden', async ({ page }) => {
@@ -35,12 +37,19 @@ test('leader card: active by default, PnL windows graphed, wallet hidden', async
   await expect(card).toBeVisible();
   await expect(card.getByTestId('leader-active-101')).toHaveText(/Active/);
 
-  // 30D is the default window; switching to 1D re-renders figure + chart
-  await expect(card.getByTestId('leader-pnl-101')).toHaveText('+$62.2K');
+  // % is the headline; dollars stay small. 30D is the default window.
+  await expect(card.getByTestId('leader-pnl-101')).toHaveText('+42.5%');
+  await expect(card.getByTestId('leader-usd-101')).toHaveText('+$62.2K USD');
   await card.getByTestId('leader-101-win-1D').click();
-  await expect(card.getByTestId('leader-pnl-101')).toHaveText('+$4.4K');
+  await expect(card.getByTestId('leader-pnl-101')).toHaveText('+2.9%');
   await card.getByTestId('leader-101-win-ALL').click();
-  await expect(card.getByTestId('leader-pnl-101')).toHaveText('+$143.3K');
+  await expect(card.getByTestId('leader-pnl-101')).toHaveText('+279%');
+
+  // best operation of the month: side + coin + its return % + its $ PnL
+  const best = card.getByTestId('leader-bestwin-101');
+  await expect(best).toContainText('Long HYPE');
+  await expect(best).toContainText('+22.7%');
+  await expect(best).toContainText('+$12.4K');
 
   // the tracked wallet address never reaches the page
   const html = await page.content();

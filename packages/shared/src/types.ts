@@ -25,10 +25,12 @@ export interface LeaderPublic {
   active: boolean;
   /** window PnL in USD */
   pnl: { d1: number; d7: number; d30: number; all: number };
+  /** window return % (PnL over equity at window start) — the headline figure */
+  pnlPct: { d1: number; d7: number; d30: number; all: number };
   /** cumulative PnL series per window (USD) */
   series: { d1: number[]; d7: number[]; d30: number[]; all: number[] };
-  /** top closed wins, last 30 days */
-  bestWins: { coin: string; pnlUsd: number; ts: number }[];
+  /** best closed operations of the last 30 days, ranked by return % */
+  bestWins: { coin: string; side: string; pnlUsd: number; pnlPct: number; ts: number }[];
 }
 
 export interface StrategyPublic {

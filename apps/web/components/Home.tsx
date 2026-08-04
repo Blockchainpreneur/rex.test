@@ -117,9 +117,11 @@ export default function Home({
             <p className="t-label">Live strategy metrics are warming up — back in a moment</p>
           </div>
         )}
-        {(leaders ?? []).map((l) => (
-          <LeaderCard key={l.id} leader={l} />
-        ))}
+        {[...(leaders ?? [])]
+          .sort((a, b) => b.pnlPct.d30 - a.pnlPct.d30) // best monthly return first
+          .map((l) => (
+            <LeaderCard key={l.id} leader={l} />
+          ))}
         {guest && leaders !== undefined && leaders.length > 0 && (
           <p className="t-label px-1">
             Connect your wallet to copy these strategies — every one is live right now

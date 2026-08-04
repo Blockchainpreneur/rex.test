@@ -18,6 +18,11 @@ interface LeaderCfg {
 const HL = 'https://api.hyperliquid.xyz/info';
 const CACHE_MS = 120_000;
 const DAY_MS = 86_400_000;
+// a "best win" must have a real cost basis behind it — filters dust fills
+// whose tiny denominators would otherwise headline absurd percentages
+const MIN_WIN_BASIS_USD = 100;
+
+const WindowNums = z.object({ d1: z.number(), d7: z.number(), d30: z.number(), all: z.number() }).strict();
 
 const LeaderPublicSchema = z
   .object({
@@ -26,7 +31,8 @@ const LeaderPublicSchema = z
     icon: z.string(),
     desc: z.string(),
     active: z.boolean(),
-    pnl: z.object({ d1: z.number(), d7: z.number(), d30: z.number(), all: z.number() }).strict(),
+    pnl: WindowNums,
+    pnlPct: WindowNums,
     series: z
       .object({
         d1: z.array(z.number()),
@@ -36,12 +42,14 @@ const LeaderPublicSchema = z
       })
       .strict(),
     bestWins: z
-      .array(z.object({ coin: z.string(), pnlUsd: z.number(), ts: z.number() }).strict())
+      .array(
+        z.object({ coin: z.string(), side: z.string(), pnlUsd: z.number(), pnlPct: z.number(), ts: z.number() }).strict(),
+      )
       .max(3),
   })
   .strict();
 export const LeadersResponseSchema = z.array(LeaderPublicSchema);
-type LeaderOut = z.infer<typeof LeaderPublicSchema>;
+type LeaderOut = z.infer<typeof LeadersResponseSchema.element>;
 
 function loadConfig(): LeaderCfg[] {
   const path =
@@ -70,12 +78,17 @@ async function hl(body: Record<string, unknown>): Promise<unknown> {
   return res.json();
 }
 
-type PortfolioBucket = [string, { pnlHistory?: [number, string][] }];
+type PortfolioBucket = [
+  string,
+  { pnlHistory?: [number, string][]; accountValueHistory?: [number, string][] },
+];
+
+function nums(hist: [number, string][] | undefined): number[] {
+  return (hist ?? []).map(([, v]) => Number(v)).filter((n) => Number.isFinite(n));
+}
 
 function windowSeries(buckets: PortfolioBucket[], key: string): number[] {
-  const b = buckets.find((x) => x[0] === key);
-  const hist = b?.[1]?.pnlHistory ?? [];
-  return hist.map(([, v]) => Number(v)).filter((n) => Number.isFinite(n));
+  return nums(buckets.find((x) => x[0] === key)?.[1]?.pnlHistory);
 }
 
 function windowPnl(series: number[]): number {
@@ -83,30 +96,76 @@ function windowPnl(series: number[]): number {
   return series[series.length - 1] - series[0];
 }
 
+/** window return % = window PnL over equity at window start. The all-time
+ *  window uses median equity instead — start equity there is the account's
+ *  first tiny deposit, which would inflate the figure into the thousands. */
+function windowPct(buckets: PortfolioBucket[], key: string, pnl: number): number {
+  const equity = nums(buckets.find((x) => x[0] === key)?.[1]?.accountValueHistory).filter(
+    (v) => v > 0,
+  );
+  if (equity.length === 0) return 0;
+  const base =
+    key === 'allTime'
+      ? [...equity].sort((a, b) => a - b)[Math.floor(equity.length / 2)]
+      : equity[0];
+  return (pnl / base) * 100;
+}
+
+/** latest known account equity across buckets (0 if unknown) */
+function latestEquity(buckets: PortfolioBucket[]): number {
+  const eq = nums(buckets.find((x) => x[0] === 'allTime')?.[1]?.accountValueHistory);
+  return eq.length ? eq[eq.length - 1] : 0;
+}
+
 interface Fill {
   time: number;
   coin: string;
   closedPnl: string;
+  px?: string;
+  sz?: string;
+  dir?: string;
 }
 
 /** exported for tests: builds the public shape — never includes the address */
 export function toPublic(cfg: LeaderCfg, buckets: PortfolioBucket[], fills: Fill[]): LeaderOut {
   const cutoff = Date.now() - 30 * DAY_MS;
+  // a best win must be a REAL position for this account — at least 1% of
+  // current equity behind it, so a $19 dust fill never headlines the card
+  const minBasis = Math.max(MIN_WIN_BASIS_USD, latestEquity(buckets) * 0.01);
   const bestWins = fills
     .filter((f) => f.time >= cutoff && Number(f.closedPnl) > 0)
-    .map((f) => ({
-      // clean venue aliases: "xyz:SNDK" → "SNDK", spot indices "@107" → "SPOT"
-      coin: f.coin.startsWith('@') ? 'SPOT' : f.coin.replace(/^[^:]*:/, ''),
-      pnlUsd: Number(f.closedPnl),
-      ts: Math.floor(f.time / 1000),
-    }))
-    .sort((a, b) => b.pnlUsd - a.pnlUsd)
-    .slice(0, 3);
+    .map((f) => {
+      const pnl = Number(f.closedPnl);
+      const exitNotional = Number(f.px ?? 0) * Number(f.sz ?? 0);
+      // cost basis of the closed size: exit value minus the gain for longs,
+      // plus the gain for shorts (short profits mean a cheaper exit)
+      const basis = f.dir?.includes('Short') ? exitNotional + pnl : exitNotional - pnl;
+      return {
+        // clean venue aliases: "xyz:SNDK" → "SNDK", spot indices "@107" → "SPOT"
+        coin: f.coin.startsWith('@') ? 'SPOT' : f.coin.replace(/^[^:]*:/, ''),
+        side: f.dir?.includes('Short') ? 'Short' : 'Long',
+        pnlUsd: pnl,
+        pnlPct: basis >= minBasis ? (pnl / basis) * 100 : 0,
+        ts: Math.floor(f.time / 1000),
+        basis,
+      };
+    })
+    .filter((w) => w.basis >= minBasis)
+    // the best operation of the month = highest return %, not raw dollars
+    .sort((a, b) => b.pnlPct - a.pnlPct)
+    .slice(0, 3)
+    .map(({ basis: _basis, ...w }) => w);
   const series = {
     d1: windowSeries(buckets, 'day'),
     d7: windowSeries(buckets, 'week'),
     d30: windowSeries(buckets, 'month'),
     all: windowSeries(buckets, 'allTime'),
+  };
+  const pnl = {
+    d1: windowPnl(series.d1),
+    d7: windowPnl(series.d7),
+    d30: windowPnl(series.d30),
+    all: series.all.length ? series.all[series.all.length - 1] : 0,
   };
   return {
     id: cfg.id,
@@ -114,11 +173,12 @@ export function toPublic(cfg: LeaderCfg, buckets: PortfolioBucket[], fills: Fill
     icon: cfg.icon,
     desc: cfg.desc,
     active: true, // leader strategies run continuously — on by default
-    pnl: {
-      d1: windowPnl(series.d1),
-      d7: windowPnl(series.d7),
-      d30: windowPnl(series.d30),
-      all: series.all.length ? series.all[series.all.length - 1] : 0,
+    pnl,
+    pnlPct: {
+      d1: windowPct(buckets, 'day', pnl.d1),
+      d7: windowPct(buckets, 'week', pnl.d7),
+      d30: windowPct(buckets, 'month', pnl.d30),
+      all: windowPct(buckets, 'allTime', pnl.all),
     },
     series,
     bestWins,
@@ -145,6 +205,8 @@ export function registerLeadersRoutes(app: FastifyInstance): void {
         }
       }),
     );
+    // protagonists ranked by monthly return %, best first (user directive)
+    out.sort((a, b) => b.pnlPct.d30 - a.pnlPct.d30);
     const parsed = LeadersResponseSchema.parse(out);
     // redaction guard: an address must never survive into the payload
     const raw = JSON.stringify(parsed).toLowerCase();

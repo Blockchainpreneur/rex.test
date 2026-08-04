@@ -85,10 +85,11 @@ export function leaderFixture(over: Record<string, unknown> = {}) {
     desc: 'Momentum — rides directional expansion with trailing exits',
     active: true,
     pnl: { d1: 4_439, d7: 18_204, d30: 62_210, all: 143_305 },
+    pnlPct: { d1: 2.9, d7: 11.2, d30: 42.5, all: 279 },
     series: { d1: ramp(24, 180), d7: ramp(28, 650), d30: ramp(30, 2_100), all: ramp(60, 2_400) },
     bestWins: [
-      { coin: 'HYPE', pnlUsd: 12_400, ts: Math.floor(Date.now() / 1000) - 86_400 },
-      { coin: 'ETH', pnlUsd: 8_100, ts: Math.floor(Date.now() / 1000) - 172_800 },
+      { coin: 'HYPE', side: 'Long', pnlUsd: 12_400, pnlPct: 22.7, ts: Math.floor(Date.now() / 1000) - 86_400 },
+      { coin: 'ETH', side: 'Short', pnlUsd: 8_100, pnlPct: 14.0, ts: Math.floor(Date.now() / 1000) - 172_800 },
     ],
     ...over,
   };
@@ -149,23 +150,18 @@ export async function mockApi(page: Page, opts: MockOpts = {}) {
   });
 }
 
-/** Connect the devnet UnsafeBurner wallet through the wallet-adapter modal.
- *  The adapter may autoConnect before we get to click — in that case the
- *  connect button never renders and there is nothing to do. */
+/** Connect the devnet UnsafeBurner wallet. There is no standalone connect
+ *  CTA (user directive 2026-08-03) — for guests the Fund CTA routes to the
+ *  wallet modal. If the adapter autoConnected first, Fund opens the deposit
+ *  sheet instead: close it and the session is already connected. */
 export async function connectBurner(page: Page) {
-  const connect = page.getByTestId('connect');
-  try {
-    await connect.waitFor({ state: 'visible', timeout: 8_000 });
-  } catch {
-    // No connect button after 8 s: either autoConnect already landed (fine)
-    // or the button regressed (must fail). Confirm the connected state
-    // positively instead of assuming.
-    await expect(connect).toHaveCount(0);
-    await expect(
-      page.getByTestId('total-balance').or(page.getByTestId('onboarding')).first(),
-    ).toBeVisible({ timeout: 2_000 });
-    return;
+  await page.getByTestId('fund').click();
+  const burner = page.getByRole('button', { name: /Burner Wallet/i });
+  const chip = page.getByTestId('deposit-chip-5');
+  await expect(burner.or(chip).first()).toBeVisible({ timeout: 8_000 });
+  if ((await burner.count()) > 0) {
+    await burner.click();
+  } else {
+    await page.getByTestId('sheet-close').click();
   }
-  await connect.click();
-  await page.getByRole('button', { name: /Burner Wallet/i }).click();
 }

@@ -290,16 +290,9 @@ export default function AppShell() {
         )}
       </main>
 
-      {guest ? (
-        <button
-          type="button"
-          className="claim-bar"
-          data-testid="connect"
-          onClick={() => openWalletModal(true)}
-        >
-          Connect wallet
-        </button>
-      ) : (
+      {/* no standalone connect CTA (user directive 2026-08-03): guests reach
+          the wallet modal through Fund — the one CTA on screen */}
+      {!guest && (
         <ClaimBar owner={owner ?? ''} claimableSol={v.claimableSol} onClaimed={() => void mutateVault()} />
       )}
       <TabBar active={tab} onChange={setTab} />

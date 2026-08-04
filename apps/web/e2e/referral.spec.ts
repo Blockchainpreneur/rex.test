@@ -16,7 +16,7 @@ test('/r/{code} sets cookie, redirects home, mirrors to localStorage', async ({ 
   expect(cookies.find((c) => c.name === 'rex_ref')?.value).toBe(CODE);
 
   // client mirror happens once the app hydrates
-  await expect(page.getByTestId('connect')).toBeVisible();
+  await expect(page.getByTestId('fund')).toBeVisible();
   await expect
     .poll(async () => page.evaluate(() => localStorage.getItem('rex_ref')))
     .toBe(CODE);
@@ -40,7 +40,7 @@ test('first wallet connect binds the stored referral code', async ({ page }) => 
   });
 
   await page.goto(`/r/${CODE}`);
-  await expect(page.getByTestId('connect')).toBeVisible();
+  await expect(page.getByTestId('fund')).toBeVisible();
   await connectBurner(page);
   // fresh wallet now lands on the explorable Home with the deposit popup
   await expect(page.getByTestId('deposit-chip-5')).toBeVisible();
