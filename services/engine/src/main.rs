@@ -106,6 +106,33 @@ async fn main() -> Result<()> {
         bhcache.clone(),
     ));
 
+    // Fee-payer watchdog: a broke executor is INVISIBLE otherwise — the RPC
+    // accepts every broadcast and leaders drop the tx silently (no send error,
+    // no landing), which reads as "engine hung". Warn loudly + persist event.
+    {
+        let wd_rpc = rpc.clone();
+        let wd_db = db.clone();
+        let wd_pk = solana_sdk::signer::Signer::pubkey(executor.as_ref());
+        const MIN_EXECUTOR_LAMPORTS: u64 = 50_000_000; // 0.05 SOL
+        tokio::spawn(async move {
+            loop {
+                if let Ok(bal) = wd_rpc.retry("executor_balance", || wd_rpc.client.get_balance(&wd_pk)).await {
+                    if bal < MIN_EXECUTOR_LAMPORTS {
+                        warn!(
+                            balance_sol = bal as f64 / 1e9,
+                            "EXECUTOR LOW ON SOL — all sends (copies, conversions) will be dropped silently; fund it"
+                        );
+                        let _ = wd_db.record_event(
+                            "EXECUTOR_LOW_SOL",
+                            &serde_json::json!({ "lamports": bal }),
+                        );
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+            }
+        });
+    }
+
     // Pipeline: Detected → fetch tx → extract §4.2 → fan-out §4.3 → queues.
     let pipe_chain = chain.clone();
     let pipe_db = db.clone();
