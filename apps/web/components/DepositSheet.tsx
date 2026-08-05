@@ -31,14 +31,21 @@ export function DepositBody({
   useEffect(() => {
     let alive = true;
     if (!wallet.publicKey) return;
-    connection
-      .getBalance(wallet.publicKey)
-      .then((l) => {
-        if (alive) setWalletSol(l / 1e9);
-      })
-      .catch(() => undefined);
+    const load = () => {
+      connection
+        .getBalance(wallet.publicKey!)
+        .then((l) => {
+          if (alive) setWalletSol(l / 1e9);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    // keep polling while the sheet is open: a wallet funded AFTER the sheet
+    // mounted must unblock without the user having to close and reopen
+    const id = setInterval(load, 5_000);
     return () => {
       alive = false;
+      clearInterval(id);
     };
   }, [connection, wallet.publicKey]);
 
@@ -52,9 +59,12 @@ export function DepositBody({
     { label: 'Max', value: maxSol },
   ];
 
-  // A known balance caps the submit; unknown balance (RPC hiccup) stays
-  // permissive — the wallet itself is the final validator.
-  const overMax = amount != null && maxSol != null && amount > maxSol + 1e-9;
+  // A known POSITIVE balance caps the submit; unknown balance (RPC hiccup)
+  // AND an exact 0 stay permissive — a stale/failed read must never dead-end
+  // the flow. Preflight simulation is the final validator either way.
+  const zeroBalance = walletSol === 0;
+  const overMax =
+    amount != null && maxSol != null && walletSol != null && walletSol > 0 && amount > maxSol + 1e-9;
 
   const deposit = async () => {
     if (busy || !amount || amount <= 0 || overMax || !wallet.signTransaction) return;
@@ -65,8 +75,11 @@ export function DepositBody({
         lamports: Math.round(amount * 1e9),
       });
       onDone();
-    } catch {
-      setError('Transaction failed. Try again.');
+    } catch (e) {
+      // surface the REAL reason (rejected signature, RPC refusal, timeout) —
+      // a generic line hides the one fact the user needs to self-serve
+      const msg = e instanceof Error && e.message ? e.message.slice(0, 90) : '';
+      setError(msg ? `Transaction failed — ${msg}` : 'Transaction failed. Try again.');
     } finally {
       setBusy(false);
     }
@@ -112,6 +125,11 @@ export function DepositBody({
       {overMax && (
         <p className="t-label pnl-neg text-center" data-testid="deposit-over-max">
           Not enough SOL — max {fmtSol(Math.max(0, maxSol ?? 0))}
+        </p>
+      )}
+      {zeroBalance && (
+        <p className="t-label text-center" data-testid="deposit-zero-balance">
+          This wallet has no SOL on Devnet yet — it refreshes here automatically once funded
         </p>
       )}
       {/* §2.4b line — the only in-app split explanation */}
