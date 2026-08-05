@@ -83,15 +83,15 @@ export default function Home({
         </div>
         <span className="refer-gift" aria-hidden="true">
           <svg width="82" height="82" viewBox="0 0 96 96" fill="none">
-            {/* glass gift box — chartreuse family (parent-app metal) */}
-            <rect x="18" y="40" width="52" height="38" rx="7" fill="rgba(198,233,74,0.14)" stroke="rgba(236,244,208,0.9)" strokeWidth="2.6" />
-            <rect x="14" y="28" width="60" height="14" rx="6" fill="rgba(198,233,74,0.24)" stroke="rgba(236,244,208,0.9)" strokeWidth="2.6" />
-            <path d="M44 28v50M44 28c-8 0-14-4-14-9 0-4 3-6 7-6 5 0 7 8 7 15Zm0 0c8 0 14-4 14-9 0-4-3-6-7-6-5 0-7 8-7 15Z" stroke="rgba(236,244,208,0.9)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+            {/* glass gift box — REX logo-green family */}
+            <rect x="18" y="40" width="52" height="38" rx="7" fill="rgba(78,203,106,0.14)" stroke="rgba(222,242,226,0.9)" strokeWidth="2.6" />
+            <rect x="14" y="28" width="60" height="14" rx="6" fill="rgba(78,203,106,0.24)" stroke="rgba(222,242,226,0.9)" strokeWidth="2.6" />
+            <path d="M44 28v50M44 28c-8 0-14-4-14-9 0-4 3-6 7-6 5 0 7 8 7 15Zm0 0c8 0 14-4 14-9 0-4-3-6-7-6-5 0-7 8-7 15Z" stroke="rgba(222,242,226,0.9)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
             {/* coin sliding out */}
-            <circle cx="72" cy="66" r="15" fill="#181a0e" stroke="#c6e94a" strokeWidth="2.6" />
-            <path d="M72 59v14M76 61.5c-1-1.2-2.4-1.8-4-1.8-2.4 0-4.2 1.3-4.2 3.2 0 4.2 8.4 2 8.4 6.1 0 1.9-1.8 3.2-4.2 3.2-1.6 0-3-.6-4-1.8" stroke="#c6e94a" strokeWidth="2.2" strokeLinecap="round" />
+            <circle cx="72" cy="66" r="15" fill="#0e130f" stroke="#4ecb6a" strokeWidth="2.6" />
+            <path d="M72 59v14M76 61.5c-1-1.2-2.4-1.8-4-1.8-2.4 0-4.2 1.3-4.2 3.2 0 4.2 8.4 2 8.4 6.1 0 1.9-1.8 3.2-4.2 3.2-1.6 0-3-.6-4-1.8" stroke="#4ecb6a" strokeWidth="2.2" strokeLinecap="round" />
             {/* sparkles */}
-            <path d="M14 16l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6Z" fill="rgba(198,233,74,0.95)" />
+            <path d="M14 16l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6Z" fill="rgba(78,203,106,0.95)" />
             <path d="M82 10l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2Z" fill="rgba(255,255,255,0.85)" />
           </svg>
         </span>
@@ -144,7 +144,7 @@ export default function Home({
               )}
             </span>
           </button>
-          <span data-testid="delta-24h" style={{ fontSize: 14, fontWeight: 600, marginTop: 4, display: 'block' }}>
+          <span data-testid="delta-24h" style={{ fontSize: 13, fontWeight: 600, marginTop: 4, display: 'block' }}>
             <span className={delta24 >= 0 ? 'pnl-pos' : 'pnl-neg'}>
               {privacy ? MASK : fmtSol(delta24, { sign: true })}
             </span>
@@ -154,13 +154,13 @@ export default function Home({
         <div className="flex" style={{ gap: 10 }}>
           <div className="balance-subtile">
             <span className="t-label">Strategy Bal.</span>
-            <span className="t-metric" style={{ fontSize: 17, fontWeight: 700 }}>
+            <span className="t-metric" style={{ fontSize: 15, fontWeight: 700 }}>
               {privacy ? MASK : currency === 'usd' ? fmtUsd(deployedSol * solPrice) : fmtSol(deployedSol)}
             </span>
           </div>
           <div className="balance-subtile">
             <span className="t-label">Available</span>
-            <span className="t-metric" style={{ fontSize: 17, fontWeight: 700 }}>
+            <span className="t-metric" style={{ fontSize: 15, fontWeight: 700 }}>
               {privacy ? MASK : currency === 'usd' ? fmtUsd(vault.freeSol * solPrice) : fmtSol(vault.freeSol)}
             </span>
           </div>

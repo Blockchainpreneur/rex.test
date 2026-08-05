@@ -23,7 +23,7 @@ export default function TabBar({ active, onChange }: { active: Tab; onChange: (t
             aria-current={active === t.id ? 'page' : undefined}
             onClick={() => onChange(t.id)}
           >
-            {t.icon(21)}
+            {t.icon(19)}
             <span>{t.label}</span>
           </button>
         ))}

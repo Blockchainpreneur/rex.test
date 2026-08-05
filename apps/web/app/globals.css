@@ -10,9 +10,9 @@
   --border-strong: rgba(0, 0, 0, 0.1);
   --text-1: #0a0a0a;
   --text-2: #6b6b70;
-  --positive: #4d7c0f; /* accent = positive — lime family, AA on light */
+  --positive: #15803d; /* accent = positive — logo-green family, AA on light */
   --negative: #dc2626;
-  --accent: #4d7c0f;
+  --accent: #15803d;
 
   /* liquid glass — translucency, specular edge, depth */
   --glass: color-mix(in srgb, #f7f8f8 62%, transparent);
@@ -22,7 +22,7 @@
   --specular: rgba(255, 255, 255, 0.85);
   --edge-hi: rgba(255, 255, 255, 0.95);
   --edge-lo: rgba(0, 0, 0, 0.09);
-  --edge-tint: rgba(101, 163, 13, 0.18);
+  --edge-tint: rgba(21, 128, 61, 0.16);
   --shadow-card: 0 1px 2px rgba(10, 10, 10, 0.03), 0 12px 32px -14px rgba(10, 10, 10, 0.14);
   --shadow-float: 0 2px 4px rgba(10, 10, 10, 0.05), 0 20px 48px -16px rgba(10, 10, 10, 0.22);
   --lens: rgba(10, 10, 10, 0.055);
@@ -44,27 +44,27 @@
 }
 
 [data-theme='dark'] {
-  /* olive-black stage + chartreuse accent — the parent app's exact register */
-  --bg: #0c0d06;
-  --surface: #12130a;
-  --surface-2: #1a1b10;
+  /* green-black stage + the REX logo's exact green (#4ecb6a) as accent */
+  --bg: #090c09;
+  --surface: #0f130f;
+  --surface-2: #161b16;
   --border: rgba(255, 255, 255, 0.07);
   --border-strong: rgba(255, 255, 255, 0.12);
-  --text-1: #f5f6f0;
-  --text-2: #90927f;
-  --positive: #c6e94a;
+  --text-1: #f2f6f2;
+  --text-2: #879184;
+  --positive: #4ecb6a;
   --negative: #e5695c;
-  --accent: #c6e94a;
+  --accent: #4ecb6a;
 
   /* cards read as SOLID near-black slabs (parent app), not translucent panes */
-  --glass: color-mix(in srgb, #101107 88%, transparent);
-  --glass-2: color-mix(in srgb, #1c1d11 82%, transparent);
-  --glass-heavy: color-mix(in srgb, #101107 90%, transparent);
-  --glass-sheet: color-mix(in srgb, #12130b 97%, transparent);
+  --glass: color-mix(in srgb, #0e110e 88%, transparent);
+  --glass-2: color-mix(in srgb, #181c18 82%, transparent);
+  --glass-heavy: color-mix(in srgb, #0e110e 90%, transparent);
+  --glass-sheet: color-mix(in srgb, #101310 97%, transparent);
   --specular: rgba(255, 255, 255, 0.09);
   --edge-hi: rgba(255, 255, 255, 0.2);
   --edge-lo: rgba(255, 255, 255, 0.04);
-  --edge-tint: rgba(198, 233, 74, 0.18);
+  --edge-tint: rgba(78, 203, 106, 0.2);
   --shadow-card: 0 1px 0 rgba(0, 0, 0, 0.2), 0 16px 40px -16px rgba(0, 0, 0, 0.55);
   --shadow-float: 0 2px 6px rgba(0, 0, 0, 0.3), 0 24px 64px -16px rgba(0, 0, 0, 0.7);
   --lens: rgba(255, 255, 255, 0.09);
@@ -97,16 +97,16 @@ body::before {
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  /* single olive aurora crowning the page — the parent app's stage light */
+  /* single aurora crowning the page — stage light in the REX logo's green */
   background:
-    radial-gradient(110% 44% at 50% -6%, rgba(114, 126, 34, 0.52), transparent 64%),
-    radial-gradient(56% 26% at 80% 2%, rgba(160, 178, 52, 0.24), transparent 72%),
-    radial-gradient(90% 32% at 50% 116%, rgba(114, 126, 34, 0.1), transparent 62%);
+    radial-gradient(110% 44% at 50% -6%, rgba(46, 122, 66, 0.5), transparent 64%),
+    radial-gradient(56% 26% at 80% 2%, rgba(78, 203, 106, 0.16), transparent 72%),
+    radial-gradient(90% 32% at 50% 116%, rgba(46, 122, 66, 0.1), transparent 62%);
 }
 [data-theme='light'] body::before {
   background:
-    radial-gradient(110% 40% at 50% -8%, rgba(163, 191, 66, 0.16), transparent 62%),
-    radial-gradient(90% 30% at 50% 116%, rgba(163, 191, 66, 0.07), transparent 60%);
+    radial-gradient(110% 40% at 50% -8%, rgba(78, 203, 106, 0.14), transparent 62%),
+    radial-gradient(90% 30% at 50% 116%, rgba(78, 203, 106, 0.06), transparent 60%);
 }
 /* fine grain — kills gradient banding, adds physical texture */
 body::after {
@@ -129,14 +129,14 @@ body::after {
   border-radius: 4px;
 }
 
-/* ── type scale — reference proportions ───────────────────────────────── */
-.t-balance { font-size: 44px; font-weight: 800; line-height: 1.05; letter-spacing: -0.03em; }
-.t-section { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
-.t-sub     { font-size: 14px; font-weight: 500; color: var(--text-2); }
-.t-card    { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
-.t-metric  { font-size: 15px; font-weight: 600; }
-.t-label   { font-size: 13px; font-weight: 500; color: var(--text-2); }
-.t-pill    { font-size: 11px; font-weight: 600; }
+/* ── type scale — reference proportions, −10% (user directive) ────────── */
+.t-balance { font-size: 40px; font-weight: 800; line-height: 1.05; letter-spacing: -0.03em; }
+.t-section { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+.t-sub     { font-size: 13px; font-weight: 500; color: var(--text-2); }
+.t-card    { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+.t-metric  { font-size: 14px; font-weight: 600; }
+.t-label   { font-size: 12px; font-weight: 500; color: var(--text-2); }
+.t-pill    { font-size: 10px; font-weight: 600; }
 
 .text-1 { color: var(--text-1); }
 .text-2 { color: var(--text-2); }
@@ -213,8 +213,8 @@ button.card:active, a.card:active { transform: scale(0.985); }
 
 .btn {
   border-radius: var(--r-pill);
-  padding: 14px 16px;
-  font-size: 15px;
+  padding: 13px 15px;
+  font-size: 14px;
   font-weight: 600;
   background: linear-gradient(180deg, color-mix(in srgb, var(--text-1) 88%, var(--bg)), var(--text-1));
   color: var(--bg);
@@ -238,8 +238,8 @@ button.card:active, a.card:active { transform: scale(0.985); }
 
 .chip {
   border-radius: var(--r-pill);
-  padding: 8px 18px;
-  font-size: 15px;
+  padding: 7px 16px;
+  font-size: 14px;
   font-weight: 600;
   background: var(--glass-2);
   backdrop-filter: blur(12px) saturate(150%);
@@ -310,9 +310,9 @@ button.card:active, a.card:active { transform: scale(0.985); }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 9px 8px;
-  font-size: 11px;
+  gap: 3px;
+  padding: 8px 7px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--text-2);
   border-radius: var(--r-pill);
@@ -456,7 +456,7 @@ button.card:active, a.card:active { transform: scale(0.985); }
   background: radial-gradient(closest-side, rgba(78, 203, 106, 0.18), transparent 70%);
 }
 .hero-h1 {
-  font-size: 44px;
+  font-size: 40px;
   font-weight: 700;
   line-height: 1.04;
   letter-spacing: -0.04em;
@@ -529,7 +529,7 @@ button.card:active, a.card:active { transform: scale(0.985); }
   opacity: 0.55;
 }
 .vault-balance {
-  font-size: 42px;
+  font-size: 38px;
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1.05;
@@ -668,33 +668,33 @@ button.card:active, a.card:active { transform: scale(0.985); }
   transition: transform var(--t-fast, 160ms) ease;
 }
 .refer-banner:active { transform: scale(0.99); }
-.refer-title { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; }
-.refer-sub { margin-top: 6px; font-size: 14px; line-height: 1.45; color: var(--text-2); }
+.refer-title { font-size: 27px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; }
+.refer-sub { margin-top: 5px; font-size: 13px; line-height: 1.45; color: var(--text-2); }
 .refer-sub b { color: var(--accent); font-weight: 700; }
 .refer-cta {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  margin-top: 14px;
-  padding: 11px 18px;
+  gap: 6px;
+  margin-top: 13px;
+  padding: 10px 16px;
   border-radius: var(--r-pill);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--accent);
-  background: rgba(198, 233, 74, 0.1);
-  border: 1px solid rgba(198, 233, 74, 0.22);
+  background: rgba(78, 203, 106, 0.1);
+  border: 1px solid rgba(78, 203, 106, 0.24);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 [data-theme='light'] .refer-cta {
-  background: rgba(77, 124, 15, 0.1);
-  border-color: rgba(77, 124, 15, 0.24);
+  background: rgba(21, 128, 61, 0.1);
+  border-color: rgba(21, 128, 61, 0.24);
 }
 .refer-gift {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  width: 104px;
-  filter: drop-shadow(0 10px 22px rgba(198, 233, 74, 0.35));
+  width: 94px;
+  filter: drop-shadow(0 10px 22px rgba(78, 203, 106, 0.35));
   animation: gift-float 4.5s ease-in-out infinite alternate;
 }
 @keyframes gift-float { from { transform: translateY(2px) rotate(-2deg); } to { transform: translateY(-4px) rotate(2deg); } }
@@ -702,10 +702,10 @@ button.card:active, a.card:active { transform: scale(0.985); }
 /* ── balance slab — the reference's hero card: near-black, r-28, sub-tiles,
    white Deposit pill + circular swap orb ── */
 .balance-slab {
-  border-radius: 28px;
-  padding: 22px 18px 18px;
+  border-radius: 26px;
+  padding: 20px 16px 16px;
   background:
-    linear-gradient(color-mix(in srgb, #0b0c08 96%, transparent), color-mix(in srgb, #0b0c08 96%, transparent)) padding-box,
+    linear-gradient(color-mix(in srgb, #0a0c0a 96%, transparent), color-mix(in srgb, #0a0c0a 96%, transparent)) padding-box,
     linear-gradient(170deg, var(--edge-hi), var(--edge-lo) 42%, var(--edge-tint)) border-box;
   border: 1px solid transparent;
   backdrop-filter: blur(20px) saturate(150%);
@@ -723,8 +723,8 @@ button.card:active, a.card:active { transform: scale(0.985); }
 .balance-subtile {
   flex: 1;
   min-width: 0;
-  border-radius: 18px;
-  padding: 14px;
+  border-radius: 16px;
+  padding: 12px;
   background: var(--glass-2);
   border: 1px solid var(--border);
   display: flex;
@@ -734,8 +734,8 @@ button.card:active, a.card:active { transform: scale(0.985); }
 .btn-deposit {
   flex: 1;
   border-radius: var(--r-pill);
-  padding: 16px;
-  font-size: 17px;
+  padding: 14px;
+  font-size: 15px;
   font-weight: 700;
   background: #ffffff;
   color: #0a0a0a;
@@ -745,8 +745,8 @@ button.card:active, a.card:active { transform: scale(0.985); }
 .btn-deposit:hover { transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), var(--shadow-float); }
 .btn-deposit:active { transform: scale(0.97); }
 .orb-dark {
-  width: 54px;
-  height: 54px;
+  width: 49px;
+  height: 49px;
   flex-shrink: 0;
   border-radius: 999px;
   display: flex;
@@ -766,10 +766,44 @@ button.card:active, a.card:active { transform: scale(0.985); }
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-2);
 }
+
+/* ── strategy basis disclosure — quiet expandable under each card ─────── */
+.basis-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 2px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  border-top: 1px solid var(--border);
+  transition: color var(--t-fast) ease;
+}
+.basis-toggle:hover { color: var(--text-1); }
+.basis-toggle svg { transition: transform var(--t-med) var(--spring); }
+.basis-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
+.basis-body {
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--t-slow) var(--spring), opacity var(--t-slow) ease;
+  opacity: 0;
+}
+.basis-body[data-open='true'] { grid-template-rows: 1fr; opacity: 1; }
+.basis-body > div { min-height: 0; }
+.basis-text {
+  padding: 6px 2px 2px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.basis-text b { color: var(--text-1); font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

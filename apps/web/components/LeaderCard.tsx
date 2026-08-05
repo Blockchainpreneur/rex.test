@@ -13,6 +13,57 @@ import { AreaChart, Icons } from './ui';
 
 type Win = keyof LeaderPublic['pnl']; // 'd1' | 'd7' | 'd30' | 'all'
 
+/* Operating basis per strategy archetype — keyed by the desc prefix (the
+ * part before "—"). Educational prose only: no addresses, no positions,
+ * no fee figures (PRD hard rules). */
+const BASIS: Record<string, { rows: [string, string][] }> = {
+  Momentum: {
+    rows: [
+      ['Thesis', 'Strong directional moves persist longer than the market prices in.'],
+      ['Entry', 'Joins confirmed directional expansion — never predicts the turn, follows it.'],
+      ['Exit', 'Trailing stops ratchet behind price; winners run, losers are cut at structure.'],
+      ['Risk', 'Position size scales with volatility; exposure drops fast in chop.'],
+    ],
+  },
+  Scalper: {
+    rows: [
+      ['Thesis', 'Short-lived liquidity imbalances leave predictable micro-moves.'],
+      ['Entry', 'High-frequency entries where order-flow shows one-sided pressure.'],
+      ['Exit', 'Seconds-to-minutes holds; fixed small targets, immediate invalidation cuts.'],
+      ['Risk', 'Many small independent bets — no single trade can matter.'],
+    ],
+  },
+  'Mean reversion': {
+    rows: [
+      ['Thesis', 'In ranging regimes, extremes revert to value more often than they extend.'],
+      ['Entry', 'Fades stretched moves at statistical extremes inside established ranges.'],
+      ['Exit', 'Takes profit back at the mean; hard stop if the range breaks against it.'],
+      ['Risk', 'Stands aside in trending regimes — regime filter gates every entry.'],
+    ],
+  },
+  Breakout: {
+    rows: [
+      ['Thesis', 'Structural levels concentrate stops and orders; breaks travel far.'],
+      ['Entry', 'Buys strength through key structural levels after compression.'],
+      ['Exit', 'Asymmetric: small risk under the level, multiples of it on continuation.'],
+      ['Risk', 'Sized so failed breaks cost a fraction of what real ones pay.'],
+    ],
+  },
+  Rotation: {
+    rows: [
+      ['Thesis', 'Capital rotates; relative strength today predicts leadership tomorrow.'],
+      ['Entry', 'Concentrates into what is outperforming the market basket.'],
+      ['Exit', 'Rotates out as relative strength decays — momentum of the LEADERBOARD.'],
+      ['Risk', 'Diversifies across the strongest names, never all-in on one.'],
+    ],
+  },
+};
+
+function basisFor(desc: string): { rows: [string, string][] } | null {
+  const key = desc.split('—')[0]?.trim() ?? '';
+  return BASIS[key] ?? null;
+}
+
 const WINDOWS: { key: Win; label: string }[] = [
   { key: 'd1', label: '1D' },
   { key: 'd7', label: '7D' },
@@ -41,6 +92,8 @@ export function fmtUsdCompact(usd: number): string {
 
 export default function LeaderCard({ leader }: { leader: LeaderPublic }) {
   const [win, setWin] = useState<Win>('d30');
+  const [basisOpen, setBasisOpen] = useState(false);
+  const basis = basisFor(leader.desc);
   const icon = (Icons as Record<string, (s?: number) => React.ReactNode>)[leader.icon] ?? Icons.zap;
   const pct = leader.pnlPct[win];
   const usd = leader.pnl[win];
@@ -52,9 +105,9 @@ export default function LeaderCard({ leader }: { leader: LeaderPublic }) {
       <div className="flex items-center gap-3">
         <span
           className="icon-lens"
-          style={{ width: 44, height: 44, flexShrink: 0, borderRadius: 999, color: 'var(--accent)' }}
+          style={{ width: 40, height: 40, flexShrink: 0, borderRadius: 999, color: 'var(--accent)' }}
         >
-          {icon(20)}
+          {icon(18)}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
@@ -91,12 +144,12 @@ export default function LeaderCard({ leader }: { leader: LeaderPublic }) {
         <div className="min-w-0">
           <span
             className={`t-balance block ${up ? 'pnl-pos' : 'pnl-neg'}`}
-            style={{ fontSize: 28, lineHeight: 1.05 }}
+            style={{ fontSize: 25, lineHeight: 1.05 }}
             data-testid={`leader-pnl-${leader.id}`}
           >
             {fmtPctSigned(pct)}
           </span>
-          <span className="t-label block" style={{ fontSize: 11 }} data-testid={`leader-usd-${leader.id}`}>
+          <span className="t-label block" style={{ fontSize: 10 }} data-testid={`leader-usd-${leader.id}`}>
             {fmtUsdCompact(usd)} USD
           </span>
         </div>
@@ -109,7 +162,7 @@ export default function LeaderCard({ leader }: { leader: LeaderPublic }) {
               aria-selected={win === w.key}
               className="chip"
               // 36px min hit area (mobile touch target) with the compact look
-              style={{ padding: '4px 9px', fontSize: 11, minHeight: 36, minWidth: 36 }}
+              style={{ padding: '4px 8px', fontSize: 10, minHeight: 36, minWidth: 36 }}
               data-testid={`leader-${leader.id}-win-${w.label}`}
               onClick={() => setWin(w.key)}
             >
@@ -125,6 +178,34 @@ export default function LeaderCard({ leader }: { leader: LeaderPublic }) {
         height={84}
         up={up}
       />
+
+      {basis && (
+        <div>
+          <button
+            type="button"
+            className="basis-toggle"
+            aria-expanded={basisOpen}
+            data-testid={`leader-basis-${leader.id}`}
+            onClick={() => setBasisOpen((v) => !v)}
+          >
+            How it operates
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+          <div className="basis-body" data-open={basisOpen} data-testid={`leader-basis-body-${leader.id}`}>
+            <div>
+              <div className="basis-text">
+                {basis.rows.map(([k, v]) => (
+                  <p key={k} style={{ margin: '0 0 4px' }}>
+                    <b>{k}.</b> {v}
+                  </p>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </article>
   );
 }
