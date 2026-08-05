@@ -259,12 +259,14 @@ export default function AppShell() {
         {tab === 'home' && (
           <Home
             vault={v}
+            hl={hlPool.data}
             leaders={leaders.data}
             trades={trades}
             tradesLoaded={tradesLoaded}
             balanceBump={balanceBump}
             onOpenSheet={openSheet}
             onShareTrade={shareTrade}
+            onGoStrategies={() => setTab('strategies')}
             guest={guest}
           />
         )}

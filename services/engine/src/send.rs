@@ -15,7 +15,7 @@ use solana_sdk::hash::Hash;
 use solana_sdk::transaction::VersionedTransaction;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tracing::debug;
+use tracing::{debug, warn};
 
 use crate::config::{REBROADCAST_INTERVAL_MS, SLOT_MS};
 use crate::rpc::Rpc;
@@ -110,7 +110,9 @@ pub async fn send_and_confirm(
             }
         }
         if Instant::now() >= deadline {
-            debug!(%sig, ?last_send_err, "send window exhausted");
+            // warn, not debug: a silent TimedOut loop (e.g. RPC throttling every
+            // broadcast) is invisible at info level and looks like a hang.
+            warn!(%sig, ?last_send_err, "send window exhausted");
             return Ok(SendOutcome::TimedOut);
         }
         // Rebroadcast identical bytes.

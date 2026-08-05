@@ -160,7 +160,10 @@ async fn convert_one(
     let msg = v0::Message::try_compile(&executor.pubkey(), &[ix], &[], bh)?;
     let tx = VersionedTransaction::try_new(VersionedMessage::V0(msg), &[executor])?;
 
-    match send::send_and_confirm(&chain.rpc, &tx, now_ms(), 5).await? {
+    // 75 slots (~30 s): conversions are background ops — a 2 s window under
+    // devnet congestion times out every attempt and the pending loop spins
+    // forever without a single landing.
+    match send::send_and_confirm(&chain.rpc, &tx, now_ms(), 75).await? {
         SendOutcome::Landed { sig, .. } => {
             let usd = amount as f64 / LAMPORTS_PER_SOL as f64 * chain.cfg.sol_price_usd;
             db.add_converted_usd(owner_s, usd)?;

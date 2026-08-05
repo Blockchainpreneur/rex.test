@@ -100,6 +100,7 @@ export function hlFixture(over: Record<string, unknown> = {}) {
     funded: true,
     usdcFree: 312.4,
     equityUsd: 508.2,
+    creditedUsd: 500,
     realizedUsd: 12.6,
     unrealizedUsd: -4.4,
     perLeader: [

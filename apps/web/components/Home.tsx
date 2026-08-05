@@ -7,7 +7,7 @@
 // USD↔SOL tap persisted, realized-only Δ.
 
 import { useMemo } from 'react';
-import type { LeaderPublic, TradePublic, VaultPublic } from '@rexfun/shared';
+import type { HlPoolPublic, LeaderPublic, TradePublic, VaultPublic } from '@rexfun/shared';
 import { useSettings } from '@/lib/store';
 import { fmtSol, fmtUsd, lamportsToSol, MASK, realizedDelta } from '@/lib/format';
 import type { SheetState } from './AppShell';
@@ -19,30 +19,43 @@ const DAY = 86_400;
 
 export default function Home({
   vault,
+  hl,
   leaders,
   trades,
   tradesLoaded = true,
   balanceBump,
   onOpenSheet,
   onShareTrade,
+  onGoStrategies,
   guest = false,
 }: {
   vault: VaultPublic;
+  hl?: HlPoolPublic;
   leaders: LeaderPublic[] | undefined;
   trades: TradePublic[];
   tradesLoaded?: boolean;
   balanceBump: number;
   onOpenSheet: (s: SheetState) => void;
   onShareTrade: (t: TradePublic) => void;
+  onGoStrategies?: () => void;
   guest?: boolean;
 }) {
   const { privacy, togglePrivacy, currency, toggleCurrency, solPrice } = useSettings();
 
-  const totalSol = lamportsToSol(vault.totalBalanceLamports);
+  // §2.4b accounting without double counting: the HL pool's credited USD is
+  // backed by SOL that still sits in the vault (devnet paper) — so the pool
+  // contributes only its PnL to the total, its equity to "Strategy Bal.",
+  // and its backing is subtracted from "Available".
+  const hlEquity = hl?.funded ? hl.equityUsd : 0;
+  const hlCredited = hl?.funded ? hl.creditedUsd : 0;
+  const totalSol = lamportsToSol(vault.totalBalanceLamports) + (hlEquity - hlCredited) / solPrice;
   const deployedSol = useMemo(
     () => lamportsToSol(Object.values(vault.deployedBySid).reduce((s, v) => s + v, 0)),
     [vault.deployedBySid],
   );
+  const strategySol = deployedSol + hlEquity / solPrice;
+  const availableSol = Math.max(0, vault.freeSol - hlCredited / solPrice);
+  const hasAllocations = Object.keys(vault.allocBySid).length > 0;
   // now captured INSIDE the memo: a bare Date.now() in deps changes every
   // render and turns the memo into a no-op re-computation.
   const delta24 = useMemo(() => realizedDelta(trades, Math.floor(Date.now() / 1000) - DAY), [trades]);
@@ -154,14 +167,14 @@ export default function Home({
         <div className="flex" style={{ gap: 10 }}>
           <div className="balance-subtile">
             <span className="t-label">Strategy Bal.</span>
-            <span className="t-metric" style={{ fontSize: 15, fontWeight: 700 }}>
-              {privacy ? MASK : currency === 'usd' ? fmtUsd(deployedSol * solPrice) : fmtSol(deployedSol)}
+            <span className="t-metric" style={{ fontSize: 15, fontWeight: 700 }} data-testid="strategy-bal">
+              {privacy ? MASK : currency === 'usd' ? fmtUsd(strategySol * solPrice) : fmtSol(strategySol)}
             </span>
           </div>
           <div className="balance-subtile">
             <span className="t-label">Available</span>
-            <span className="t-metric" style={{ fontSize: 15, fontWeight: 700 }}>
-              {privacy ? MASK : currency === 'usd' ? fmtUsd(vault.freeSol * solPrice) : fmtSol(vault.freeSol)}
+            <span className="t-metric" style={{ fontSize: 15, fontWeight: 700 }} data-testid="available-bal">
+              {privacy ? MASK : currency === 'usd' ? fmtUsd(availableSol * solPrice) : fmtSol(availableSol)}
             </span>
           </div>
         </div>
@@ -184,6 +197,27 @@ export default function Home({
           </button>
         </div>
       </section>
+
+      {/* funded but not copying yet → the one next step, spelled out */}
+      {!guest && vault.exists && !hasAllocations && onGoStrategies && (
+        <button
+          type="button"
+          className="card flex items-center justify-between gap-3"
+          style={{ padding: '13px 15px', textAlign: 'left' }}
+          data-testid="activate-copy-cta"
+          onClick={onGoStrategies}
+        >
+          <span>
+            <span className="t-card block">Activate copy-trading</span>
+            <span className="t-label block" style={{ marginTop: 2 }}>
+              Your vault is funded — pick a strategy to start copying
+            </span>
+          </span>
+          <span className="pill" style={{ color: 'var(--accent)', flexShrink: 0 }}>
+            Choose →
+          </span>
+        </button>
+      )}
 
       {/* leader strategies — the protagonists */}
       <section className="flex flex-col" style={{ gap: 'var(--gap)' }}>

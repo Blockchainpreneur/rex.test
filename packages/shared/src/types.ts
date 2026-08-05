@@ -23,6 +23,9 @@ export interface HlPoolPublic {
   funded: boolean;
   usdcFree: number;
   equityUsd: number;
+  /** USD credited from deposits — its SOL backing sits in the vault on
+   *  devnet; UI subtracts it from "available" to avoid double counting. */
+  creditedUsd: number;
   realizedUsd: number;
   unrealizedUsd: number;
   perLeader: { leaderId: number; openNotionalUsd: number; unrealizedUsd: number; copies: number }[];

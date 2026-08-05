@@ -312,6 +312,10 @@ const HlPoolSchema = z
     funded: z.boolean(),
     usdcFree: z.number(),
     equityUsd: z.number(),
+    /** USD credited into the pool from deposits (§2.4b) — the SOL backing
+     *  this figure still sits in the vault on devnet, so the UI must not
+     *  count it twice. Aggregate only. */
+    creditedUsd: z.number(),
     realizedUsd: z.number(),
     unrealizedUsd: z.number(),
     perLeader: z
@@ -356,6 +360,7 @@ export function registerHlRoutes(app: FastifyInstance, raw: Database.Database): 
         funded: false,
         usdcFree: 0,
         equityUsd: 0,
+        creditedUsd: 0,
         realizedUsd: 0,
         unrealizedUsd: 0,
         perLeader: [],
@@ -368,7 +373,7 @@ export function registerHlRoutes(app: FastifyInstance, raw: Database.Database): 
       // no marks — positions carry at entry
     }
     const marked = markPool(pool.usdc, pool.realized_usd, store.positions(owner), mids);
-    const out = HlPoolSchema.parse({ funded: true, ...marked });
+    const out = HlPoolSchema.parse({ funded: true, creditedUsd: pool.credited_usd, ...marked });
     // redaction guard: aggregates only — a leader address must never appear
     const rawJson = JSON.stringify(out).toLowerCase();
     for (const l of leaders) {
