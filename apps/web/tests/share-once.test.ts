@@ -21,7 +21,7 @@ function trade(over: Partial<TradePublic> = {}): TradePublic {
     id: 1,
     mint: 'Mint111',
     symbol: 'WIF',
-    strategyName: 'Momentum',
+    strategyName: 'Vector',
     entryTs: DAY_START + 3600,
     exitTs: DAY_START + 7200,
     durationS: 3600,

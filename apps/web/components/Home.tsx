@@ -9,7 +9,8 @@
 import { useMemo } from 'react';
 import type { HlPoolPublic, LeaderPublic, TradePublic, VaultPublic } from '@rexfun/shared';
 import { useSettings } from '@/lib/store';
-import { fmtSol, fmtUsd, lamportsToSol, MASK, realizedDelta } from '@/lib/format';
+import { fmtRex, fmtSol, fmtUsd, lamportsToSol, MASK, realizedDelta } from '@/lib/format';
+import { FUND_MODE, type FundBalances } from '@/lib/api';
 import type { SheetState } from './AppShell';
 import { Brand, CardSkeleton, Icons } from './ui';
 import LeaderCard from './LeaderCard';
@@ -20,6 +21,7 @@ const DAY = 86_400;
 export default function Home({
   vault,
   hl,
+  fund,
   leaders,
   trades,
   tradesLoaded = true,
@@ -31,6 +33,8 @@ export default function Home({
 }: {
   vault: VaultPublic;
   hl?: HlPoolPublic;
+  /** M6 custodial-fund balances — the authoritative figures in FUND_MODE. */
+  fund?: FundBalances;
   leaders: LeaderPublic[] | undefined;
   trades: TradePublic[];
   tradesLoaded?: boolean;
@@ -48,13 +52,35 @@ export default function Home({
   // and its backing is subtracted from "Available".
   const hlEquity = hl?.funded ? hl.equityUsd : 0;
   const hlCredited = hl?.funded ? hl.creditedUsd : 0;
-  const totalSol = lamportsToSol(vault.totalBalanceLamports) + (hlEquity - hlCredited) / solPrice;
+  const devnetTotalSol = lamportsToSol(vault.totalBalanceLamports) + (hlEquity - hlCredited) / solPrice;
   const deployedSol = useMemo(
     () => lamportsToSol(Object.values(vault.deployedBySid).reduce((s, v) => s + v, 0)),
     [vault.deployedBySid],
   );
-  const strategySol = deployedSol + hlEquity / solPrice;
-  const availableSol = Math.max(0, vault.freeSol - hlCredited / solPrice);
+  const devnetStrategySol = deployedSol + hlEquity / solPrice;
+  const devnetAvailableSol = Math.max(0, vault.freeSol - hlCredited / solPrice);
+
+  // FUND_MODE (mainnet custodial): the hero must read the real fund, never the
+  // devnet vault (~0 on mainnet). User directive 2026-08-11: the headline figure
+  // is the TOTAL of all resources — what's held in $REX PLUS what's delegated to
+  // the Hyperliquid copy (Trading). The two streams are still surfaced SEPARATELY
+  // in the tiles beneath (and in the Wallet panel) so a $REX dip never reads as a
+  // strategy loss — §6.1's reasoning is preserved: the total is a portfolio sum,
+  // never a combined PnL. All fund figures are USD natively; the SOL toggle
+  // divides by the live price. Outside FUND_MODE the devnet paper vault stays
+  // authoritative exactly as before.
+  // "In Copy" = live strategy value PLUS any sub-$5 trade half waiting in the
+  // deposit buffer for the HL minimum — the buffer is the user's money and an
+  // invisible buffer read as "half my deposit vanished" (live 2026-08-12).
+  const fundTradingUsd = (fund?.tradingUsd ?? 0) + (fund?.bufferedUsd ?? 0);
+  const fundBufferedUsd = fund?.bufferedUsd ?? 0;
+  const fundRexUsd = fund?.rexUsd ?? 0;
+  const fundRexAmount = fund?.rexAmount ?? 0;
+  const fundPending = fund?.pendingDeposits ?? 0;
+  const fundTotalUsd = fundRexUsd + fundTradingUsd; // EVERYTHING the user sent: $REX + copy + buffered
+  const totalSol = FUND_MODE ? fundTotalUsd / solPrice : devnetTotalSol;
+  const strategySol = devnetStrategySol;
+  const availableSol = devnetAvailableSol;
   const hasAllocations = Object.keys(vault.allocBySid).length > 0;
   // now captured INSIDE the memo: a bare Date.now() in deps changes every
   // render and turns the memo into a no-op re-computation.
@@ -85,7 +111,7 @@ export default function Home({
         <div className="min-w-0">
           <span className="refer-title block">Refer &amp; Earn!</span>
           <span className="refer-sub block">
-            <b>$10</b> for every friend who funds — plus <b>5%</b> of their profits, for life.
+            Earn <b>5%</b> of every friend&apos;s profits — for life.
           </span>
           <span className="refer-cta">
             Earn Now
@@ -115,6 +141,8 @@ export default function Home({
       <section className="balance-slab">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
+            {/* FUND_MODE: the hero is the TOTAL of all resources (held-in-$REX +
+                delegated-to-copy). The two components show separately below. */}
             <span className="t-sub">Total Balance</span>
             <button
               type="button"
@@ -157,26 +185,66 @@ export default function Home({
               )}
             </span>
           </button>
-          <span data-testid="delta-24h" style={{ fontSize: 13, fontWeight: 600, marginTop: 4, display: 'block' }}>
-            <span className={delta24 >= 0 ? 'pnl-pos' : 'pnl-neg'}>
-              {privacy ? MASK : fmtSol(delta24, { sign: true })}
+          {/* 24h realized Δ comes from devnet copy-trade history — meaningless
+              on the mainnet custodial fund. In FUND_MODE we show in-flight
+              deposits instead (honest about pending §4.3), else the Δ. */}
+          {FUND_MODE ? (
+            fundPending > 0 && (
+              <span data-testid="fund-pending-home" style={{ fontSize: 13, fontWeight: 600, marginTop: 4, display: 'block' }} className="text-2">
+                {fundPending} deposit{fundPending > 1 ? 's' : ''} in flight
+              </span>
+            )
+          ) : (
+            <span data-testid="delta-24h" style={{ fontSize: 13, fontWeight: 600, marginTop: 4, display: 'block' }}>
+              <span className={delta24 >= 0 ? 'pnl-pos' : 'pnl-neg'}>
+                {privacy ? MASK : fmtSol(delta24, { sign: true })}
+              </span>
+              <span className="text-2"> 24h</span>
             </span>
-            <span className="text-2"> 24h</span>
-          </span>
+          )}
         </div>
         <div className="flex" style={{ gap: 10 }}>
-          <div className="balance-subtile">
-            <span className="t-label">Strategy Bal.</span>
-            <span className="t-metric" style={{ fontSize: 15, fontWeight: 700 }} data-testid="strategy-bal">
-              {privacy ? MASK : currency === 'usd' ? fmtUsd(strategySol * solPrice) : fmtSol(strategySol)}
-            </span>
-          </div>
-          <div className="balance-subtile">
-            <span className="t-label">Available</span>
-            <span className="t-metric" style={{ fontSize: 15, fontWeight: 700 }} data-testid="available-bal">
-              {privacy ? MASK : currency === 'usd' ? fmtUsd(availableSol * solPrice) : fmtSol(availableSol)}
-            </span>
-          </div>
+          {FUND_MODE ? (
+            <>
+              {/* the two components that SUM to the hero total, shown apart so a
+                  $REX price move never looks like a strategy (copy) loss */}
+              <div className="balance-subtile">
+                <span className="t-label">In $REX</span>
+                <span className="t-metric" style={{ fontSize: 15, fontWeight: 700 }} data-testid="strategy-bal">
+                  {privacy ? MASK : `≈ ${fmtUsd(fundRexUsd)}`}
+                </span>
+                <span className="t-label" data-testid="home-rex-amount" style={{ marginTop: 1 }}>
+                  {privacy ? MASK : `${fmtRex(fundRexAmount)} REX`}
+                </span>
+              </div>
+              <div className="balance-subtile">
+                <span className="t-label">In Copy</span>
+                <span className="t-metric" style={{ fontSize: 15, fontWeight: 700 }} data-testid="available-bal">
+                  {privacy ? MASK : fmtUsd(fundTradingUsd)}
+                </span>
+                {fundBufferedUsd > 0 && !privacy ? (
+                  <span className="t-label" data-testid="home-buffered" style={{ marginTop: 1 }}>
+                    {`${fmtUsd(fundBufferedUsd)} deploying`}
+                  </span>
+                ) : null}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="balance-subtile">
+                <span className="t-label">Strategy Bal.</span>
+                <span className="t-metric" style={{ fontSize: 15, fontWeight: 700 }} data-testid="strategy-bal">
+                  {privacy ? MASK : currency === 'usd' ? fmtUsd(strategySol * solPrice) : fmtSol(strategySol)}
+                </span>
+              </div>
+              <div className="balance-subtile">
+                <span className="t-label">Available</span>
+                <span className="t-metric" style={{ fontSize: 15, fontWeight: 700 }} data-testid="available-bal">
+                  {privacy ? MASK : currency === 'usd' ? fmtUsd(availableSol * solPrice) : fmtSol(availableSol)}
+                </span>
+              </div>
+            </>
+          )}
         </div>
         <div className="flex items-center" style={{ gap: 10 }}>
           <button
@@ -199,7 +267,9 @@ export default function Home({
       </section>
 
       {/* funded but not copying yet → the one next step, spelled out */}
-      {!guest && vault.exists && !hasAllocations && onGoStrategies && (
+      {/* FUND_MODE: copy is AUTOMATIC on funding — there is no activation step,
+          so no "Activate" CTA exists. The devnet flow keeps its picker. */}
+      {!FUND_MODE && !guest && vault.exists && !hasAllocations && onGoStrategies && (
         <button
           type="button"
           className="card flex items-center justify-between gap-3"
@@ -219,34 +289,63 @@ export default function Home({
         </button>
       )}
 
-      {/* leader strategies — the protagonists */}
-      <section className="flex flex-col" style={{ gap: 'var(--gap)' }}>
-        <div>
-          <h2 className="t-section">Strategies</h2>
-          <p className="t-sub" style={{ marginTop: 2 }}>
-            Live strategies copied to your vault in real time
-          </p>
-        </div>
-        {leaders === undefined && (
-          <>
-            <CardSkeleton />
-            <CardSkeleton />
-          </>
-        )}
-        {leaders !== undefined && leaders.length === 0 && (
-          <div className="card">
-            <p className="t-label">Live strategy metrics are warming up — back in a moment</p>
+      {FUND_MODE ? (
+        /* §6.1 v2 — the ONE strategy, always on. Tapping opens the live book. */
+        <section className="flex flex-col" style={{ gap: 'var(--gap)' }}>
+          <div>
+            <h2 className="t-section">Strategy</h2>
+            <p className="t-sub" style={{ marginTop: 2 }}>
+              Every deposit copies it automatically — nothing to activate
+            </p>
           </div>
-        )}
-        {sortedLeaders.map((l) => (
-          <LeaderCard key={l.id} leader={l} />
-        ))}
-        {guest && leaders !== undefined && leaders.length > 0 && (
-          <p className="t-label px-1">
-            Connect your wallet to copy these strategies — every one is live right now
-          </p>
-        )}
-      </section>
+          <button
+            type="button"
+            className="card flex items-center justify-between gap-3"
+            style={{ padding: '15px 16px', textAlign: 'left' }}
+            data-testid="home-copy-strategy"
+            onClick={onGoStrategies}
+          >
+            <span>
+              <span className="t-card block">REX Quant Copy</span>
+              <span className="t-label block" style={{ marginTop: 2 }}>
+                Mirrors an expert quant book position-for-position, in real time
+              </span>
+            </span>
+            <span className="pill" style={{ color: 'var(--accent)', flexShrink: 0 }}>
+              Live · Auto →
+            </span>
+          </button>
+        </section>
+      ) : (
+        /* leader strategies — the protagonists (devnet flow) */
+        <section className="flex flex-col" style={{ gap: 'var(--gap)' }}>
+          <div>
+            <h2 className="t-section">Strategies</h2>
+            <p className="t-sub" style={{ marginTop: 2 }}>
+              Live strategies copied to your vault in real time
+            </p>
+          </div>
+          {leaders === undefined && (
+            <>
+              <CardSkeleton />
+              <CardSkeleton />
+            </>
+          )}
+          {leaders !== undefined && leaders.length === 0 && (
+            <div className="card">
+              <p className="t-label">Live strategy metrics are warming up — back in a moment</p>
+            </div>
+          )}
+          {sortedLeaders.map((l) => (
+            <LeaderCard key={l.id} leader={l} />
+          ))}
+          {guest && leaders !== undefined && leaders.length > 0 && (
+            <p className="t-label px-1">
+              Connect your wallet to copy these strategies — every one is live right now
+            </p>
+          )}
+        </section>
+      )}
 
       {/* recent trades — completed only (§6.1) */}
       <section className="mt-2 flex flex-col pb-6" style={{ gap: 'var(--gap)' }}>

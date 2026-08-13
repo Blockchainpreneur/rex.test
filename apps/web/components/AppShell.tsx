@@ -7,8 +7,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
+import { connectWallet } from '@/lib/connectWallet';
 import type { StreamMsg, TradePublic, VaultPublic } from '@rexfun/shared';
-import { bindReferral, getActivity, getHl, getLeaders, getReferrals, getStrategies, getVault } from '@/lib/api';
+import { bindReferral, FUND_MODE, getActivity, getFundBalances, getFundStrategy, getHl, getLeaders, getReferrals, getStrategies, getVault } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
 import { useStream } from '@/lib/ws';
 import { useSettings, syncRefCookie } from '@/lib/store';
@@ -40,6 +41,7 @@ const GUEST_VAULT: VaultPublic = {
   lossCarryBySid: {},
   realizedPnlSol: 0,
   totalBalanceLamports: 0,
+  withdrawableLamports: 0,
   claimableSol: 0,
   referredBy: false,
 };
@@ -68,6 +70,16 @@ export default function AppShell() {
   const leaders = useApi('leaders', getLeaders, 60_000);
   // §2.4b: the USDC half of deposits, copying leaders with shared balance
   const hlPool = useApi(owner ? `hl:${owner}` : null, () => getHl(owner as string), 15_000);
+  // M6 custodial fund (mainnet): the ONLY authoritative balance in FUND_MODE.
+  // The devnet `/vault` figures are meaningless on mainnet — Home + WalletTab
+  // read these instead so the app never shows two contradictory balances.
+  const fundBal = useApi(
+    FUND_MODE && owner ? `fund-bal:${owner}` : null,
+    () => getFundBalances(owner as string),
+    10_000,
+  );
+  // §6.1 v2 — the ONE live copy strategy (real positions + fills, 10s poll).
+  const fundStrategy = useApi(FUND_MODE ? 'fund-strategy' : null, getFundStrategy, 10_000);
   const referrals = useApi(
     owner ? `ref:${owner}` : null,
     () => getReferrals(owner as string),
@@ -217,7 +229,16 @@ export default function AppShell() {
   // of any wallet state.
   if (process.env.NEXT_PUBLIC_LANDING_ONLY === '1') return <Landing />;
 
-  const v = guest ? GUEST_VAULT : vault.data;
+  // FUND_MODE (custodial mainnet): NEVER gate the app on the devnet program
+  // vault. A custodial user has no program vault, and `/vault` reads the chain
+  // over the API's Solana RPC — a throttled/public RPC (or a route that simply
+  // doesn't apply on mainnet) makes it 500, which must not blank the whole app
+  // as "Connection lost". The fund surface (FundPanel) reads the fund ledger,
+  // not that RPC, so render the shell on an empty vault and let the fund panel
+  // own its own loading/error states. Outside FUND_MODE the vault IS the product,
+  // so the strict gate stays.
+  const fundFallbackVault: VaultPublic = owner ? { ...GUEST_VAULT, owner } : GUEST_VAULT;
+  const v = guest ? GUEST_VAULT : (vault.data ?? (FUND_MODE ? fundFallbackVault : undefined));
   if (!v) {
     return (
       <main className="app-frame pt-6">
@@ -244,7 +265,7 @@ export default function AppShell() {
   // guests: money flows route to the wallet modal; strategy detail stays open
   const openSheet = (s: SheetState) => {
     if (guest && s && s.kind !== 'strategy') {
-      openWalletModal(true);
+      connectWallet(openWalletModal);
       return;
     }
     setSheet(s);
@@ -260,6 +281,7 @@ export default function AppShell() {
           <Home
             vault={v}
             hl={hlPool.data}
+            fund={fundBal.data}
             leaders={leaders.data}
             trades={trades}
             tradesLoaded={tradesLoaded}
@@ -275,7 +297,10 @@ export default function AppShell() {
             owner={owner ?? ''}
             vault={v}
             strategies={strategies.data}
+            leaders={leaders.data}
             trades={trades}
+            fundStrategy={FUND_MODE ? fundStrategy.data : undefined}
+            fundStrategyLoading={FUND_MODE && fundStrategy.data === undefined && !fundStrategy.error}
             onOpenStrategy={(sid) => setSheet({ kind: 'strategy', sid })}
             onChanged={() => void mutateVault()}
           />

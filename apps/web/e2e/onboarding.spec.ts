@@ -31,8 +31,10 @@ test('guest mode shows the whole app before any wallet', async ({ page }) => {
   // refer & earn banner tops the page: $10 + 5% of profits per funded invite
   const banner = page.getByTestId('refer-banner');
   await expect(banner).toBeVisible();
-  await expect(banner).toContainText('$10');
+  // referral value prop: only the BACKED 5% share (PRD §6.4) — the unbacked
+  // "$10 per friend" bounty was removed in the 2026-08-05 audit round
   await expect(banner).toContainText('5%');
+  await expect(banner).not.toContainText('$10');
 });
 
 test('leader card: active by default, PnL windows graphed, wallet hidden', async ({ page }) => {

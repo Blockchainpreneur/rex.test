@@ -41,6 +41,7 @@ const validVault = {
   lossCarryBySid: { '1': 0 },
   realizedPnlSol: 0.12,
   totalBalanceLamports: 2_000_000_000,
+  withdrawableLamports: 1_500_000_000,
   claimableSol: 0,
   referredBy: false,
 };

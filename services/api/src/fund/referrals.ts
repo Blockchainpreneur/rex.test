@@ -35,8 +35,10 @@ export interface BindCheck {
   referrerFundingSources: string[];
   /** Invitee wallet interacted on-chain with referrer wallet before. */
   walletsInteractedOnchain: boolean;
-  /** referrerOf lookup for circularity: who referred the would-be referrer. */
-  referrerOfReferrer: string | null;
+  /** Circularity guard: the referrer's own referral ancestry, walked upward and
+   *  bounded (referrerOf(referrer), referrerOf(that), …). If the invitee appears
+   *  anywhere in it, binding would close a cycle (A→B→C→A), not just A↔B. */
+  referrerAncestry: string[];
   /** Already-written referrer for the invitee (immutability). */
   existingReferrer: string | null;
 }
@@ -58,7 +60,7 @@ export function checkBind(c: BindCheck): BindVerdict {
     return { ok: false, reason: 'shared_funding_source' };
   }
   if (c.walletsInteractedOnchain) return { ok: false, reason: 'onchain_interaction' };
-  if (c.referrerOfReferrer === c.inviteeUserId) return { ok: false, reason: 'circular' };
+  if (c.referrerAncestry.includes(c.inviteeUserId)) return { ok: false, reason: 'circular' };
   return { ok: true };
 }
 

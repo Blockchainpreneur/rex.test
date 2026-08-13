@@ -32,6 +32,7 @@ export function registerVaultRoutes(app: FastifyInstance, db: Db, chain: Chain):
         lossCarryBySid: {},
         realizedPnlSol: 0,
         totalBalanceLamports: 0,
+        withdrawableLamports: 0,
         claimableSol: 0,
         referredBy: false,
       };
@@ -47,14 +48,19 @@ export function registerVaultRoutes(app: FastifyInstance, db: Db, chain: Chain):
     const freeLamports = onChain.lamports - earmark - v.minReserve;
     const free = freeLamports > 0n ? freeLamports : 0n;
 
-    // REX at acquisition cost (PRD §2.4): converted_usd → lamports at SOL price.
+    // REX component (§2.4c): live pool value published by the engine each
+    // reconcile pass; acquisition-cost fallback while the kv is cold. The SAME
+    // number feeds total AND withdrawable so Max always empties the vault and
+    // withdrawable can never exceed total.
     const row = db.getVaultRow(owner.toBase58());
-    const rexCostLamports = BigInt(
-      Math.max(0, Math.round(((row?.converted_usd ?? 0) / ENV.SOL_PRICE_USD) * 1e9)),
-    );
+    const kvRex = db.kvGet(`vault_rex_lamports:${owner.toBase58()}`);
+    const rexValueLamports =
+      kvRex !== null
+        ? BigInt(kvRex)
+        : BigInt(Math.max(0, Math.round(((row?.converted_usd ?? 0) / ENV.SOL_PRICE_USD) * 1e9)));
 
-    // total = vault lamports (free + earmarks + reserve) + open basis + REX at cost
-    const totalBalanceLamports = onChain.lamports + v.deployedTotal + rexCostLamports;
+    // total = vault lamports (free + earmarks + reserve) + open basis + REX value
+    const totalBalanceLamports = onChain.lamports + v.deployedTotal + rexValueLamports;
 
     const allocBySid: Record<string, number> = {};
     const deployedBySid: Record<string, number> = {};
@@ -77,6 +83,8 @@ export function registerVaultRoutes(app: FastifyInstance, db: Db, chain: Chain):
       lossCarryBySid,
       realizedPnlSol: db.realizedPnlLamports(owner.toBase58(), pda.toBase58()) / 1e9,
       totalBalanceLamports: Number(totalBalanceLamports),
+      // free SOL + the same REX value as total (aggregate lamports, A9).
+      withdrawableLamports: Number(free) + Number(rexValueLamports),
       claimableSol: referral ? Number(referral.accrued) / 1e9 : 0,
       referredBy: v.referrer !== null,
     };

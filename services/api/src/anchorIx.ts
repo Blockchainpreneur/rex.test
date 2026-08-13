@@ -188,6 +188,60 @@ export function ownerSwapRexToSolIx(
   });
 }
 
+/** Owner: withdraw already-converted REX (vault ATA → owner ATA). */
+export function withdrawRexIx(
+  owner: PublicKey,
+  rexMint: PublicKey,
+  qty: bigint,
+): TransactionInstruction {
+  const vault = vaultPda(owner);
+  return new TransactionInstruction({
+    programId: PROGRAM,
+    keys: [
+      w(owner, true),
+      r(configPda()),
+      r(vault),
+      r(rexMint),
+      w(associatedTokenAddress(vault, rexMint)),
+      w(associatedTokenAddress(owner, rexMint)),
+      r(TOKEN_PROGRAM_ID),
+      r(ASSOCIATED_TOKEN_PROGRAM_ID),
+      r(SystemProgram.programId),
+    ],
+    data: data('withdraw_rex', u64le(qty)),
+  });
+}
+
+/** Owner: swap free SOL → REX and deliver to the owner ATA, one instruction. */
+export function withdrawAsRexIx(
+  owner: PublicKey,
+  rexMint: PublicKey,
+  ammProgram: PublicKey,
+  lamports: bigint,
+  minOut: bigint,
+): TransactionInstruction {
+  const vault = vaultPda(owner);
+  const pool = poolPda(rexMint);
+  return new TransactionInstruction({
+    programId: PROGRAM,
+    keys: [
+      w(owner, true),
+      r(configPda()),
+      w(vault),
+      r(rexMint),
+      w(associatedTokenAddress(vault, rexMint)),
+      w(associatedTokenAddress(owner, rexMint)),
+      w(pool),
+      w(associatedTokenAddress(pool, rexMint)),
+      r(ammProgram),
+      r(TOKEN_PROGRAM_ID),
+      r(ASSOCIATED_TOKEN_PROGRAM_ID),
+      r(SystemProgram.programId),
+    ],
+    data: data('withdraw_as_rex', u64le(lamports), u64le(minOut)),
+  });
+}
+
 // ── pure tx composition (deps injected; route supplies chain/db context) ─────
 
 export interface ComposeCtx {
@@ -252,6 +306,31 @@ export function composeTx(
         ),
       );
       tx.add(withdrawIx(owner, need(params.lamports, 'lamports'), ctx.activeSids));
+      break;
+    }
+    case 'withdraw_rex': {
+      // Product default (user directive 2026-08-04): withdrawals pay out in
+      // $REX. Two owner-signed legs, ONE transaction: deliver already-
+      // converted vault REX (rexQty), and/or swap free SOL → REX and deliver
+      // (lamports + minOut). Either leg may be omitted; not both.
+      if (ctx.rexMint === null) throw new Error('REX_MINT not configured');
+      const rexQty = params.rexQty ?? 0n;
+      const lamports = params.lamports ?? 0n;
+      if (rexQty <= 0n && lamports <= 0n) {
+        throw new Error('missing param: rexQty or lamports');
+      }
+      if (rexQty > 0n) tx.add(withdrawRexIx(owner, ctx.rexMint, rexQty));
+      if (lamports > 0n) {
+        tx.add(
+          withdrawAsRexIx(
+            owner,
+            ctx.rexMint,
+            ctx.ammProgram,
+            lamports,
+            need(params.minOut, 'minOut'),
+          ),
+        );
+      }
       break;
     }
     case 'subscribe': {

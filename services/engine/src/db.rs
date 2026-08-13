@@ -359,7 +359,7 @@ impl Db {
     pub fn add_cum_net_usd(&self, owner: &str, delta_usd: f64) -> Result<()> {
         self.with(|c| {
             c.execute(
-                "UPDATE vaults SET cum_net_usd = cum_net_usd + ?2 WHERE owner = ?1",
+                "UPDATE vaults SET cum_net_usd = MAX(0, cum_net_usd + ?2) WHERE owner = ?1",
                 params![owner, delta_usd],
             )
             .map(|_| ())
@@ -369,7 +369,7 @@ impl Db {
     pub fn add_converted_usd(&self, owner: &str, delta_usd: f64) -> Result<()> {
         self.with(|c| {
             c.execute(
-                "UPDATE vaults SET converted_usd = converted_usd + ?2 WHERE owner = ?1",
+                "UPDATE vaults SET converted_usd = MAX(0, converted_usd + ?2) WHERE owner = ?1",
                 params![owner, delta_usd],
             )
             .map(|_| ())

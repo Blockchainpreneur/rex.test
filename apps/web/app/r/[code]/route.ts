@@ -14,7 +14,7 @@ export async function GET(
   if (safe) {
     res.cookies.set('rex_ref', safe, {
       path: '/',
-      maxAge: 60 * 60 * 24 * 365,
+      maxAge: 60 * 60 * 24 * 30, // §7.2 attribution TTL = 30 days (ATTRIBUTION_TTL_DAYS)
       sameSite: 'lax',
     });
   }

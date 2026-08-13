@@ -77,7 +77,10 @@ async fn main() -> Result<()> {
     if leaders.is_empty() {
         warn!("strategies.json has no leaders — engine will only reconcile/convert");
     }
-    detect::spawn_leader_watchers(cfg.rpc_ws_url.clone(), leaders, dedup, det_tx);
+    detect::spawn_leader_watchers(cfg.rpc_ws_url.clone(), leaders.clone(), dedup.clone(), det_tx.clone());
+    // HTTP polling fallback — devnet WS mentions filters go silently deaf
+    // (2026-08-05); shared dedup makes both sources safe together.
+    detect::spawn_leader_pollers(rpc.clone(), leaders, dedup, det_tx);
 
     // Executor.
     let exec_ctx = Arc::new(exec::ExecCtx {

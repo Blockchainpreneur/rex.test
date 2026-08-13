@@ -133,7 +133,17 @@ export async function prepareTx(
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ kind, owner, params }),
   });
-  if (!res.ok) throw new Error(`POST /tx/prepare (${kind}) → ${res.status}`);
+  if (!res.ok) {
+    // Surface the API's real reason ('missing param: …', 'REX pool
+    // unavailable') — sheets render e.message directly to the user.
+    let msg = '';
+    try {
+      msg = ((await res.json()) as { error?: string }).error ?? '';
+    } catch {
+      /* non-JSON body */
+    }
+    throw new Error(msg || `POST /tx/prepare (${kind}) → ${res.status}`);
+  }
   return res.json() as Promise<PreparedTx>;
 }
 
@@ -149,4 +159,121 @@ export async function bindReferral(wallet: string, code: string): Promise<void> 
   } catch {
     // never block connect on referral binding
   }
+}
+
+/* ── M6 mainnet fund (PRD-MAINNET §6.1) ─────────────────────────────────── */
+
+/** Custodial fund mode — mainnet product surface (deposit address + dual
+ *  balances + withdraw pipeline). OFF unless explicitly enabled at build. */
+// Build-time flag; the localStorage override exists ONLY so Playwright can
+// exercise the fund surface against mocked routes without a rebuild — it
+// exposes no data by itself (every /fund call still goes to the API).
+export const FUND_MODE =
+  process.env.NEXT_PUBLIC_FUND_MODE === '1' ||
+  (typeof window !== 'undefined' && window.localStorage?.getItem('rex-fund-mode') === '1');
+
+/** Single build-time mainnet predicate, shared by Providers (connection),
+ *  store (SOL price refresh) and any USD-conversion gate — so they can never
+ *  diverge (a FUND_MODE build with NETWORK unset must still be treated as
+ *  mainnet everywhere, or the SOL price freezes at its bootstrap and every USD
+ *  figure that multiplies by it is wrong). Env-only: identical on server+client. */
+export const IS_MAINNET =
+  process.env.NEXT_PUBLIC_FUND_MODE === '1' || process.env.NEXT_PUBLIC_NETWORK === 'mainnet';
+
+export interface FundAddress {
+  depositAddress: string;
+  accepts: string[];
+  depositCapUsd: number;
+  /** Server's minimum accepted deposit (SOL) — below it the deposit parks. */
+  minDepositSol?: number;
+}
+export interface FundBalances {
+  tradingUsd: number;
+  rexUnits: string;
+  /** The user's real $REX token quantity (6-dec) — what lands in Phantom. */
+  rexAmount: number;
+  rexUsd: number;
+  /** Sub-$5 trade halves waiting in the deposit buffer for the HL minimum —
+   *  the user's money, counted in every total (never invisible). */
+  bufferedUsd: number;
+  pendingDeposits: number;
+}
+export interface FundDepositRow {
+  sig: string;
+  mint: string;
+  amountRaw: string;
+  tradeLeg: string;
+  rexLeg: string;
+  at: number;
+}
+export interface FundWithdrawalRow {
+  id: string;
+  state: string;
+  amount_usd: number | null;
+  created_at_ms: number;
+}
+
+// The invitee's referral code (from the /r/<code> cookie, mirrored to
+// localStorage) must ride the FIRST /fund/address call so the API can PARK it
+// as a pending referral (§7.2). Binding itself is attempted server-side at
+// first funding, gated by the §7.7.2 on-chain anti-abuse scan — never here.
+// Without this, the custodial-fund referrer (the one that pays the 5% §7.5)
+// never gets set and referral payouts silently stay at zero.
+function storedRefCode(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const m = document.cookie.match(/(?:^|;\s*)rex_ref=([^;]+)/);
+    if (m?.[1]) return decodeURIComponent(m[1]);
+    return window.localStorage?.getItem('rex_ref') ?? null;
+  } catch {
+    return null;
+  }
+}
+export const getFundAddress = (o: string) => {
+  const ref = storedRefCode();
+  const q = ref ? `?ref=${encodeURIComponent(ref)}` : '';
+  return get<FundAddress>(`/fund/address/${o}${q}`);
+};
+export const getFundBalances = (o: string) => get<FundBalances>(`/fund/balances/${o}`);
+/** §6.1 v2 — the ONE live copy strategy: the fund's own aggregate positions +
+ *  recent fills, real-time. Copy runs by itself (autopilot) — no activation. */
+export interface FundStrategyPosition {
+  coin: string;
+  side: 'long' | 'short';
+  size: number;
+  entryPx: number;
+  markPx: number;
+  unrealizedUsd: number;
+}
+export interface FundStrategyFill {
+  coin: string;
+  side: 'buy' | 'sell';
+  size: number;
+  px: number;
+  timeMs: number;
+}
+export interface FundStrategy {
+  name: string;
+  autopilot: boolean;
+  live: boolean;
+  equityUsd: number;
+  positions: FundStrategyPosition[];
+  fills: FundStrategyFill[];
+}
+export const getFundStrategy = () => get<FundStrategy>('/fund/strategy');
+export const getFundDeposits = (o: string) => get<FundDepositRow[]>(`/fund/deposits/${o}`);
+export const getFundWithdrawals = (o: string) =>
+  get<FundWithdrawalRow[]>(`/fund/withdrawals/${o}`);
+
+export async function requestFundWithdraw(o: string): Promise<{ withdrawalId: string }> {
+  // Explicit body: the same-origin proxy stamps content-type:application/json,
+  // and an EMPTY json body 400s at the API. All args are in the URL; send `{}`.
+  const res = await fetch(`${apiRoot()}/fund/withdraw/${o}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  });
+  const body = (await res.json().catch(() => ({}))) as { withdrawalId?: string; error?: string };
+  if (!res.ok) throw new Error(body.error ?? `withdraw request → ${res.status}`);
+  return { withdrawalId: body.withdrawalId! };
 }

@@ -28,7 +28,7 @@ export function tradeFixture(over: Partial<Trade> = {}): Trade {
     id: 1,
     mint: 'M1nt1111111111111111111111111111111111111111',
     symbol: 'WIF',
-    strategyName: 'Momentum',
+    strategyName: 'Vector',
     entryTs: now - 8_040,
     exitTs: now - 120,
     durationS: 7_920,
@@ -44,7 +44,8 @@ export function tradeFixture(over: Partial<Trade> = {}): Trade {
 export function strategyFixture(over: Record<string, unknown> = {}) {
   return {
     id: 1,
-    name: 'Momentum',
+    name: 'Vector',
+    leaderId: 101,
     riskBand: 0,
     roi7d: 12.4,
     winRate: 62,
@@ -69,6 +70,7 @@ export function vaultFixture(over: Record<string, unknown> = {}) {
     lossCarryBySid: { '1': 0 },
     realizedPnlSol: 0.31,
     totalBalanceLamports: 5_000_000_000,
+    withdrawableLamports: 3_100_000_000, // free 2.5 + converted value 0.6
     claimableSol: 0.42,
     referredBy: false,
     ...over,
@@ -131,6 +133,10 @@ export interface MockOpts {
   trades?: Trade[];
   referrals?: Record<string, unknown>;
   onBind?: (body: { wallet: string; code: string }) => void;
+  fundBalances?: Record<string, unknown>;
+  fundStrategy?: Record<string, unknown>;
+  fundWithdrew?: boolean;
+  onFundWithdraw?: () => void;
 }
 
 export async function mockApi(page: Page, opts: MockOpts = {}) {
@@ -174,7 +180,80 @@ export async function mockApi(page: Page, opts: MockOpts = {}) {
     if (p.startsWith('/referrals/')) {
       return route.fulfill({ json: { ...referralsFixture(), ...opts.referrals } });
     }
+    // M6 fund surface (PRD-MAINNET §6.1) — enabled per-spec via localStorage
+    // 'rex-fund-mode'; withdraw POST is observable through opts.onFundWithdraw.
+    if (p.startsWith('/fund/address/')) {
+      return route.fulfill({
+        json: { depositAddress: 'HDAddr1111111111111111111111111111111111111', accepts: ['SOL'], depositCapUsd: 320, minDepositSol: 0.008 },
+      });
+    }
+    if (p.startsWith('/fund/balances/')) {
+      return route.fulfill({
+        json: { tradingUsd: 150, rexUnits: '1000000000000', rexAmount: 1_000_000, rexUsd: 200, bufferedUsd: 0, pendingDeposits: 1, ...opts.fundBalances },
+      });
+    }
+    if (p === '/fund/strategy') {
+      return route.fulfill({
+        json: {
+          name: 'REX Quant Copy',
+          autopilot: true,
+          live: true,
+          equityUsd: 122.08,
+          positions: [
+            { coin: 'HYPE', side: 'short', size: 7.52, entryPx: 54.57, markPx: 54.4, unrealizedUsd: 1.28 },
+            { coin: 'ZEC', side: 'short', size: 0.07, entryPx: 483.61, markPx: 480.2, unrealizedUsd: 0.24 },
+          ],
+          fills: [
+            { coin: 'HYPE', side: 'sell', size: 7.17, px: 54.724, timeMs: 1786515073145 },
+          ],
+          ...opts.fundStrategy,
+        },
+      });
+    }
+    if (p.startsWith('/fund/deposits/')) {
+      return route.fulfill({
+        json: [{ sig: 'FDEP1sig', mint: 'So1', amountRaw: '150000000', tradeLeg: 'BRIDGING_CCTP', rexLeg: 'REX_SETTLED', at: 1 }],
+      });
+    }
+    if (p.startsWith('/fund/withdrawals/')) {
+      return route.fulfill({
+        json: opts.fundWithdrew ? [{ id: 'wd_test01', state: 'CONVERTING', amount_usd: null, created_at_ms: 2 }] : [],
+      });
+    }
+    if (p.startsWith('/fund/withdraw/')) {
+      opts.onFundWithdraw?.();
+      return route.fulfill({ json: { withdrawalId: 'wd_test01' } });
+    }
     if (p === '/tx/prepare') {
+      // Contract enforcement (regression: UI sent `lamports` where the API
+      // demands `allocation` and every subscribe died with a generic error):
+      // reject with the REAL api error when the param name is wrong.
+      const body = route.request().postDataJSON() as {
+        kind?: string;
+        params?: Record<string, unknown>;
+      };
+      if (
+        (body.kind === 'subscribe' ||
+          body.kind === 'set_allocation' ||
+          body.kind === 'unsubscribe') &&
+        body.params?.sid === undefined
+      ) {
+        return route.fulfill({ status: 400, json: { error: 'missing param: sid' } });
+      }
+      if (
+        (body.kind === 'subscribe' || body.kind === 'set_allocation') &&
+        body.params?.allocation === undefined
+      ) {
+        return route.fulfill({ status: 400, json: { error: 'missing param: allocation' } });
+      }
+      if (
+        (body.kind === 'deposit_init' ||
+          body.kind === 'withdraw' ||
+          body.kind === 'withdraw_rex') &&
+        body.params?.lamports === undefined
+      ) {
+        return route.fulfill({ status: 400, json: { error: 'missing param: lamports' } });
+      }
       // UI specs never land transactions; return an error so flows surface it.
       return route.fulfill({ status: 400, json: { error: 'mocked' } });
     }

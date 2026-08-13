@@ -302,7 +302,11 @@ describe('weekly crystallization (§7.6)', () => {
     const bInv = res.entries.find((e) => e.userId === 'inv' && e.stream === 'B')!;
     expect(bInv.unitsFee).toBe(TOKENS(150_000)); // 1M tokens, 0.0001→0.0002, 30%
     expect(l.treasuryUnits).toBe(bInv.unitsFee);
-    expect(l.user('inv').lots).toEqual([{ shares: 1000, hwmNav: 1.5 }]); // mark ratcheted
+    // The ratchet is a CHARGE: the mark rises and the 30% is collected as
+    // platform shares (inv: fee $150 @ nav 1.5 = 100 shares; solo likewise).
+    expect(l.user('inv').lots).toEqual([{ shares: 900, hwmNav: 1.5 }]);
+    expect(l.user('__platform__').lots).toEqual([{ shares: 200, hwmNav: 1.5 }]);
+    expect(l.totalShares).toBeCloseTo(2000); // burn == mint, NAV untouched
     expect(l.user('inv').unitLots).toEqual([{ units: TOKENS(850_000), hwmPrice: 0.0002 }]);
   });
 
@@ -363,7 +367,7 @@ describe('referrals (§7.1–§7.2, §7.7)', () => {
   const base = {
     inviteeUserId: 'b', referrerUserId: 'a', inviteeDepositState: 'ACTIVE',
     inviteeFundingSources: ['srcB'], referrerFundingSources: ['srcA'],
-    walletsInteractedOnchain: false, referrerOfReferrer: null, existingReferrer: null,
+    walletsInteractedOnchain: false, referrerAncestry: [], existingReferrer: null,
   };
   it('binds only on ACTIVE first funding, immutable, no self/circular/shared-source', () => {
     expect(checkBind(base)).toEqual({ ok: true });
@@ -372,7 +376,10 @@ describe('referrals (§7.1–§7.2, §7.7)', () => {
     expect(checkBind({ ...base, referrerUserId: 'b' })).toMatchObject({ reason: 'self' });
     expect(checkBind({ ...base, inviteeFundingSources: ['srcA'] })).toMatchObject({ reason: 'shared_funding_source' });
     expect(checkBind({ ...base, walletsInteractedOnchain: true })).toMatchObject({ reason: 'onchain_interaction' });
-    expect(checkBind({ ...base, referrerOfReferrer: 'b' })).toMatchObject({ reason: 'circular' });
+    expect(checkBind({ ...base, referrerAncestry: ['b'] })).toMatchObject({ reason: 'circular' });
+    // depth-2 cycle A→B→C→A: invitee 'b' appears deeper in the referrer's chain
+    expect(checkBind({ ...base, referrerAncestry: ['c', 'b'] })).toMatchObject({ reason: 'circular' });
+    expect(checkBind({ ...base, referrerAncestry: ['c', 'd'] })).toEqual({ ok: true });
   });
 
   it('first payout waits 7 held days', () => {

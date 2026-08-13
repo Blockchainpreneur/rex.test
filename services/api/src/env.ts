@@ -25,6 +25,10 @@ const EnvSchema = z.object({
   // program via @rexfun/shared constants — an env override would silently
   // desync the preview from what the program actually charges.
   SOL_PRICE_USD: z.coerce.number().default(150),
+  // M6 mainnet fund (PRD-MAINNET). Both gates must be set for any live
+  // integration to arm; absent ⇒ pure-logic/persistence only.
+  MAINNET_CONFIRM: z.string().optional(),
+  FUND_DB_PATH: z.string().default('data/fund.db'),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

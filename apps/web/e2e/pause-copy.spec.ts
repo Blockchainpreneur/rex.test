@@ -15,7 +15,7 @@ test('toggle-off on a subscribed card shows the A5 copy, cancellable', async ({ 
   const card = page.getByTestId('strategy-card-1').first();
   await expect(card).toBeVisible();
 
-  const toggle = card.getByRole('switch', { name: 'Copy Momentum' });
+  const toggle = card.getByRole('switch', { name: 'Copy Vector' });
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
   await toggle.click();
 
@@ -36,7 +36,7 @@ test('unsubscribe disclosure in the sheet mentions automatic exit and loss-credi
   await connectBurner(page);
 
   await page.getByRole('button', { name: 'Strategies' }).click();
-  await page.getByRole('button', { name: 'Momentum details' }).click();
+  await page.getByRole('button', { name: 'Vector details' }).click();
   await expect(page.getByTestId('unsubscribe')).toBeVisible();
   await expect(page.getByText(/exits all positions automatically/)).toBeVisible();
   await expect(page.getByText(/forfeits your loss credit \(0\.100 SOL\)/)).toBeVisible();

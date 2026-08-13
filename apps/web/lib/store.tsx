@@ -13,6 +13,8 @@ import {
   type ReactNode,
 } from 'react';
 
+import { IS_MAINNET } from '@/lib/api';
+
 export type Theme = 'light' | 'dark';
 export type Currency = 'usd' | 'sol';
 
@@ -95,7 +97,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   // live SOL price for USD display — never an input to fee math (PRD locked assumption 1)
   useEffect(() => {
-    if (process.env.NEXT_PUBLIC_NETWORK !== 'mainnet') return; // devnet: fixed reference price
+    if (!IS_MAINNET) return; // devnet: fixed reference price. Must match the connection's
+    // network predicate (a FUND_MODE mainnet build without NETWORK=mainnet would
+    // otherwise freeze SOL at its $150 bootstrap and skew every USD conversion).
     let alive = true;
     const tick = async () => {
       try {

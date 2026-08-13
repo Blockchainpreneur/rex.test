@@ -1,10 +1,13 @@
 //! rexfun_vault — non-custodial copy-trading vault (PRD §3, INTERFACES §1–§2).
 //!
 //! Custody invariant (load-bearing): SOL exits the vault ONLY via (I5)
-//!   1. whitelisted-CPI swap (execute_copy / convert_excess_to_rex / owner_swap)
+//!   1. whitelisted-CPI swap (execute_copy / convert_excess_to_rex /
+//!      owner_swap / withdraw_as_rex)
 //!   2. transfer to Config.fee_collector (execute_copy fee)
 //!   3. transfer to a Referral PDA (execute_copy referral fee)
 //!   4. owner-signed withdraw
+//! REX exits the vault ATA ONLY owner-signed (withdraw_rex / withdraw_as_rex
+//! delivery leg / owner_swap input leg).
 //! `withdraw` is owner-signature-only, forever. No admin/executor/emergency path.
 //!
 //! Account orders: owner-facing instructions match services/api/src/anchorIx.ts
@@ -16,7 +19,7 @@ use anchor_lang::solana_program::instruction::{AccountMeta, Instruction};
 use anchor_lang::solana_program::program::{invoke, invoke_signed};
 use anchor_lang::solana_program::system_instruction;
 use anchor_spl::associated_token::AssociatedToken;
-use anchor_spl::token::{Mint, Token, TokenAccount};
+use anchor_spl::token::{self, Mint, Token, TokenAccount};
 
 pub mod errors;
 pub mod fee;
@@ -797,6 +800,121 @@ pub mod rexfun_vault {
         Ok(())
     }
 
+    // ── owner: withdraw in $REX (product default — user directive 2026-08-04)
+
+    /// Owner: withdraw already-converted REX from the vault ATA to the owner's
+    /// ATA. Owner-signature-only, forever (same rule as `withdraw`). REX sits
+    /// outside strategy accounting (§2.4) — no reserve/earmark interaction.
+    pub fn withdraw_rex(ctx: Context<WithdrawRex>, qty: u64) -> Result<()> {
+        require!(qty > 0, RexError::InsufficientFunds);
+        let owner_key = ctx.accounts.vault.owner;
+        let bump = ctx.accounts.vault.bump;
+        token::transfer(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.key(),
+                token::Transfer {
+                    from: ctx.accounts.vault_rex_ata.to_account_info(),
+                    to: ctx.accounts.owner_rex_ata.to_account_info(),
+                    authority: ctx.accounts.vault.to_account_info(),
+                },
+                &[&[b"vault", owner_key.as_ref(), &[bump]]],
+            ),
+            qty,
+        )?;
+        Ok(())
+    }
+
+    /// Owner: withdraw free SOL as REX — swap free SOL → REX (no fee, same
+    /// venue rules as convert_excess_to_rex) and deliver the REX to the
+    /// owner's ATA in the same instruction. Free balance only: post-swap the
+    /// vault must still cover min_reserve + the undeployed earmark.
+    pub fn withdraw_as_rex(
+        ctx: Context<WithdrawAsRex>,
+        lamports: u64,
+        min_out: u64,
+    ) -> Result<()> {
+        require!(lamports > 0, RexError::InsufficientFunds);
+        let amm_key = ctx.accounts.amm_program.key();
+        require!(whitelist::is_whitelisted(&amm_key), RexError::AmmNotWhitelisted);
+        require!(whitelist::is_test_amm(&amm_key), RexError::RouteUnimplemented);
+
+        let owner_key = ctx.accounts.vault.owner;
+        let bump = ctx.accounts.vault.bump;
+        let vault_info = ctx.accounts.vault.to_account_info();
+        let lamports_pre = vault_info.lamports();
+        let rex_pre = ctx.accounts.vault_rex_ata.amount;
+
+        // Buy-leg prepay (see execute_copy note), then CPI with vault as user.
+        require!(
+            ctx.accounts.pool.owner == &amm_key,
+            RexError::AccountMismatch
+        );
+        move_lamports(&vault_info, &ctx.accounts.pool.to_account_info(), lamports)?;
+        let ix = test_amm_swap_ix(
+            &amm_key,
+            &ctx.accounts.vault.key(),
+            &ctx.accounts.rex_mint.key(),
+            ctx.accounts.pool.key,
+            ctx.accounts.pool_ata.key,
+            &ctx.accounts.vault_rex_ata.key(),
+            &ctx.accounts.token_program.key(),
+            &ctx.accounts.system_program.key(),
+            true,
+            lamports,
+            min_out,
+        );
+        invoke_signed(
+            &ix,
+            &[
+                vault_info.clone(),
+                ctx.accounts.rex_mint.to_account_info(),
+                ctx.accounts.pool.to_account_info(),
+                ctx.accounts.pool_ata.to_account_info(),
+                ctx.accounts.vault_rex_ata.to_account_info(),
+                ctx.accounts.token_program.to_account_info(),
+                ctx.accounts.system_program.to_account_info(),
+                ctx.accounts.amm_program.to_account_info(),
+            ],
+            &[&[b"vault", owner_key.as_ref(), &[bump]]],
+        )?;
+
+        ctx.accounts.vault_rex_ata.reload()?;
+        let lamports_post = vault_info.lamports();
+        let rex_got = ctx
+            .accounts
+            .vault_rex_ata
+            .amount
+            .checked_sub(rex_pre)
+            .ok_or(RexError::UnexpectedCpiDelta)?;
+        require!(rex_got >= min_out && rex_got > 0, RexError::SlippageExceeded);
+        require!(
+            lamports_pre.checked_sub(lamports_post) == Some(lamports),
+            RexError::UnexpectedCpiDelta
+        );
+        // Free balance only (same shape as convert_excess_to_rex's I6 check).
+        {
+            let vault = &ctx.accounts.vault;
+            require!(
+                (lamports_post as u128) >= vault.min_reserve as u128 + vault.earmark() as u128,
+                RexError::ConversionBreaksReserve
+            );
+        }
+        // Delivery leg: vault ATA → owner ATA, same instruction (no fee §2.4).
+        token::transfer(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.key(),
+                token::Transfer {
+                    from: ctx.accounts.vault_rex_ata.to_account_info(),
+                    to: ctx.accounts.owner_rex_ata.to_account_info(),
+                    authority: ctx.accounts.vault.to_account_info(),
+                },
+                &[&[b"vault", owner_key.as_ref(), &[bump]]],
+            ),
+            rex_got,
+        )?;
+        Ok(())
+    }
+
     // ── referrals ────────────────────────────────────────────────────────────
 
     pub fn claim_referral(ctx: Context<ClaimReferral>) -> Result<()> {
@@ -1198,6 +1316,81 @@ pub struct OwnerSwapRexToSol<'info> {
     /// CHECK: whitelist-verified in the handler.
     pub amm_program: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+/// Order FROZEN by services/api/src/anchorIx.ts (withdrawRexIx).
+#[derive(Accounts)]
+pub struct WithdrawRex<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(seeds = [b"config"], bump)]
+    pub config: Account<'info, Config>,
+    #[account(
+        seeds = [b"vault", owner.key().as_ref()],
+        bump = vault.bump,
+        has_one = owner
+    )]
+    pub vault: Account<'info, Vault>,
+    #[account(address = config.rex_mint)]
+    pub rex_mint: Account<'info, Mint>,
+    #[account(
+        mut,
+        token::mint = rex_mint,
+        token::authority = vault
+    )]
+    pub vault_rex_ata: Account<'info, TokenAccount>,
+    #[account(
+        init_if_needed,
+        payer = owner,
+        associated_token::mint = rex_mint,
+        associated_token::authority = owner
+    )]
+    pub owner_rex_ata: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
+}
+
+/// Order FROZEN by services/api/src/anchorIx.ts (withdrawAsRexIx).
+#[derive(Accounts)]
+pub struct WithdrawAsRex<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(seeds = [b"config"], bump)]
+    pub config: Account<'info, Config>,
+    #[account(
+        mut,
+        seeds = [b"vault", owner.key().as_ref()],
+        bump = vault.bump,
+        has_one = owner
+    )]
+    pub vault: Account<'info, Vault>,
+    #[account(address = config.rex_mint)]
+    pub rex_mint: Account<'info, Mint>,
+    #[account(
+        mut,
+        token::mint = rex_mint,
+        token::authority = vault
+    )]
+    pub vault_rex_ata: Account<'info, TokenAccount>,
+    #[account(
+        init_if_needed,
+        payer = owner,
+        associated_token::mint = rex_mint,
+        associated_token::authority = owner
+    )]
+    pub owner_rex_ata: Account<'info, TokenAccount>,
+    /// CHECK: test_amm pool PDA — ownership checked against amm_program.
+    #[account(mut)]
+    pub pool: UncheckedAccount<'info>,
+    /// CHECK: pool ATA — validated by the AMM itself.
+    #[account(mut)]
+    pub pool_ata: UncheckedAccount<'info>,
+    /// CHECK: whitelist-verified in the handler.
+    pub amm_program: UncheckedAccount<'info>,
+    pub token_program: Program<'info, Token>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
     pub system_program: Program<'info, System>,
 }
 

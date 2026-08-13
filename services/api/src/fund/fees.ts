@@ -14,7 +14,7 @@
 
 import type { FundLedger, Lot, UnitLot } from './shares.js';
 import { sharesOf, unitsOf } from './shares.js';
-import { FEE_UNITS_DEN, PERF_RATE, REFERRER_UNITS_NUM, REX_BASE } from './types.js';
+import { FEE_UNITS_DEN, PERF_RATE, PLATFORM_USER_ID, REFERRER_UNITS_NUM, REX_BASE } from './types.js';
 
 export interface StreamAResult {
   profitUsd: number;
@@ -85,6 +85,12 @@ export interface LotsAResult {
    *  offset another lot's charge (each mark is its own contract). */
   profitUsd: number;
   feeUsd: number;
+  /** The CHARGE, in shares at `nav` (feeUsd/nav): `newLots` are already NET of
+   *  it. The epoch mints exactly these shares to the platform account, so the
+   *  30% is actually collected at crystallization — an HWM that merely
+   *  ratchets without a charge confiscates the fee from the platform and
+   *  (worse) pays the referrer 5% of a fee never taken. */
+  feeShares: number;
   newLots: Lot[];
   changed: boolean;
 }
@@ -108,8 +114,10 @@ export function crystallizeLotsA(lots: Lot[], nav: number): LotsAResult {
       kept.push(l);
     }
   }
-  if (atNav > 0) kept.push({ shares: atNav, hwmNav: nav });
-  return { profitUsd, feeUsd, newLots: kept, changed };
+  const feeShares = feeUsd > 0 && nav > 0 ? Math.min(feeUsd / nav, atNav) : 0;
+  const netAtNav = atNav - feeShares;
+  if (netAtNav > 1e-12) kept.push({ shares: netAtNav, hwmNav: nav });
+  return { profitUsd, feeUsd, feeShares, newLots: kept, changed };
 }
 
 export interface LotsBResult {
@@ -173,6 +181,10 @@ export interface EpochResult {
   /** Stream-A USD owed to referrers this epoch, aggregated — ONE batched
    *  TWAP buy for all of them (§7.5), never one buy per referrer. */
   referrerUsdAggregate: number;
+  /** §3.5 — stream-B PLATFORM REX units accrued this epoch (unitsFee −
+   *  unitsReferrer), i.e. the platform's cut to sweep to FEE_COLLECTOR. Referrer
+   *  units are excluded (they stay in treasury for referrer payouts). */
+  platformUnits: bigint;
 }
 
 /**
@@ -200,7 +212,7 @@ export function crystallizeEpoch(
     const u = ledger.user(userId);
     const referrer = referrerOf(userId);
 
-    if (!alreadyCharged(userId, epochId, 'A') && sharesOf(u) > 0) {
+    if (userId !== PLATFORM_USER_ID && !alreadyCharged(userId, epochId, 'A') && sharesOf(u) > 0) {
       const a = crystallizeLotsA(u.lots, navTwap24h);
       if (a.feeUsd > 0 || a.changed) {
         planned.push({
@@ -208,12 +220,23 @@ export function crystallizeEpoch(
             userId, epochId, stream: 'A', profitUsd: a.profitUsd, feeUsd: a.feeUsd,
             unitsFee: 0n, unitsReferrer: 0n, referrerUserId: referrer,
           },
-          apply: () => ledger.setLots(userId, a.newLots),
+          // §3.5 — the charge is REAL: the user's at-nav lot is already net of
+          // feeShares; mint exactly those shares to the platform so the 30% is
+          // collected at crystallization (totalShares is unchanged: burn==mint).
+          apply: () => {
+            ledger.setLots(userId, a.newLots);
+            if (a.feeShares > 0) {
+              const p = ledger.user(PLATFORM_USER_ID);
+              const same = p.lots.find((l) => Math.abs(l.hwmNav - navTwap24h) < 1e-12);
+              if (same) same.shares += a.feeShares;
+              else p.lots.push({ shares: a.feeShares, hwmNav: navTwap24h });
+            }
+          },
         });
       }
     }
 
-    if (!alreadyCharged(userId, epochId, 'B') && unitsOf(u) > 0n) {
+    if (userId !== PLATFORM_USER_ID && !alreadyCharged(userId, epochId, 'B') && unitsOf(u) > 0n) {
       const b = crystallizeLotsB(u.unitLots, rexPriceTwap24h, referrer != null);
       if (b.unitsFee > 0n || b.changed) {
         planned.push({
@@ -232,6 +255,14 @@ export function crystallizeEpoch(
   // half-applied epoch (some HWMs advanced, idempotency never marked) can
   // never double-charge on retry.
   const touched = new Map<string, { lots: Lot[]; unitLots: UnitLot[] }>();
+  // The platform account is mutated by every stream-A charge — snapshot it too.
+  if (planned.length > 0) {
+    const p = ledger.user(PLATFORM_USER_ID);
+    touched.set(PLATFORM_USER_ID, {
+      lots: p.lots.map((l) => ({ ...l })),
+      unitLots: p.unitLots.map((l) => ({ ...l })),
+    });
+  }
   for (const p of planned) {
     const u = ledger.user(p.entry.userId);
     if (!touched.has(p.entry.userId)) {
@@ -258,7 +289,11 @@ export function crystallizeEpoch(
   const referrerUsdAggregate = entries
     .filter((e) => e.stream === 'A' && e.referrerUserId != null)
     .reduce((s, e) => s + e.feeUsd * (Number(REFERRER_UNITS_NUM) / Number(FEE_UNITS_DEN)), 0);
-  return { entries, referrerUsdAggregate };
+  // §3.5 platform cut of the REX (stream-B) fee = total fee units − referrer units.
+  const platformUnits = entries
+    .filter((e) => e.stream === 'B')
+    .reduce((s, e) => s + (e.unitsFee - e.unitsReferrer), 0n);
+  return { entries, referrerUsdAggregate, platformUnits };
 }
 
 /** §4.1/§3.5 — fee settled at withdraw for stream A on the CURRENT nav,

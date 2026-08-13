@@ -257,6 +257,54 @@ impl Reconciler {
             }
             self.db.kv_set(&kv_bal, &lamports.to_string())?;
             self.db.kv_set(&kv_ts, &now_ts().to_string())?;
+
+            // §2.4 REX-withdraw tracker (withdraw_rex — user directive
+            // 2026-08-04: withdraws pay out in $REX): a net drop in the vault
+            // ATA's REX between passes is owner-signed value leaving custody
+            // with NO lamport residual, so the SOL tracker above can't see it.
+            // Conversions only ADD REX; the withdraw_as_rex swap+deliver leg
+            // is qty-neutral within its tx. Value the drop at the live pool
+            // price and shrink cum_net + converted so both §2.4b split
+            // targets re-equilibrate on the remaining stake. (A conversion
+            // landing in the same 60 s window as a withdrawal understates the
+            // drop by that conversion — dust-level on devnet, self-limiting.)
+            let kv_rex = format!("vault_rex_qty:{owner_s}");
+            let rex_qty = self
+                .chain
+                .ata_balance(pda, &self.chain.cfg.rex_mint)
+                .await
+                .unwrap_or(0);
+            let last_rex: Option<u64> =
+                self.db.kv_get(&kv_rex)?.and_then(|s| s.parse().ok());
+            // Published for the API's aggregate `withdrawableLamports` (PRD
+            // A9: aggregate lamports allowed; raw qty stays server-side).
+            if let Ok(px) = self.chain.pool_price(&self.chain.cfg.rex_mint).await {
+                let value_lamports = (rex_qty as f64 * px) as u64;
+                self.db.kv_set(
+                    &format!("vault_rex_lamports:{owner_s}"),
+                    &value_lamports.to_string(),
+                )?;
+            }
+            if let Some(last_rex) = last_rex {
+                if rex_qty < last_rex {
+                    let dropped = last_rex - rex_qty;
+                    if let Ok(px) = self.chain.pool_price(&self.chain.cfg.rex_mint).await {
+                        let usd = dropped as f64 * px / LAMPORTS_PER_SOL as f64
+                            * self.chain.cfg.sol_price_usd;
+                        if usd >= 0.01 {
+                            self.db.add_cum_net_usd(&owner_s, -usd)?;
+                            self.db.add_converted_usd(&owner_s, -usd)?;
+                            self.db.record_event(
+                                "REX_WITHDRAW_DETECTED",
+                                &serde_json::json!({
+                                    "vault": owner_s, "rexQty": dropped, "usd": usd
+                                }),
+                            )?;
+                        }
+                    }
+                }
+            }
+            self.db.kv_set(&kv_rex, &rex_qty.to_string())?;
         }
 
         // Subscriptions mirror (keyed by OWNER — contract decision) + map for positions.

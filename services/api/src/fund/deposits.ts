@@ -20,6 +20,7 @@ export const TRADE_LEG_STATES = [
   'HL_DEPOSIT_SENT',
   'HL_CREDITED',
   'ACTIVE',
+  'BUFFERED',
   'ALERT',
 ] as const;
 export type TradeLegState = (typeof TRADE_LEG_STATES)[number];
@@ -34,12 +35,17 @@ export type DepositState = TradeLegState | RexLegState;
  *  (confirmed by clearinghouseState polling, never by the send receipt). */
 const TRADE_TRANSITIONS: Record<TradeLegState, TradeLegState[]> = {
   PENDING_SOL_CONFIRM: ['SWAPPING_USDC', 'ALERT'],
-  SWAPPING_USDC: ['BRIDGING_CCTP', 'ALERT'],
+  SWAPPING_USDC: ['BRIDGING_CCTP', 'BUFFERED', 'ALERT'],
   BRIDGING_CCTP: ['ARB_RECEIVED', 'ALERT'],
   ARB_RECEIVED: ['HL_DEPOSIT_SENT', 'ALERT'],
   HL_DEPOSIT_SENT: ['HL_CREDITED', 'ALERT'],
   HL_CREDITED: ['ACTIVE', 'ALERT'],
   ACTIVE: [],
+  // Success-terminal for THIS row: its USDC waits in the buffer and bridges
+  // under the LATER deposit that pushes the accumulated buffer over the HL
+  // minimum. Durable so recovery scans never mistake it for a mid-swap crash
+  // and re-count its USDC (real-money over-burn 2026-08-12).
+  BUFFERED: [],
   ALERT: [],
 };
 
@@ -143,6 +149,87 @@ export class DepositTracker {
     return row;
   }
 
+  /** OPS-level redrive reset (§2.2 recovery): a trade leg parked in ALERT
+   *  whose swap ALREADY completed but whose burn never fired may be reset to
+   *  SWAPPING_USDC so runTradeLeg can resume at the burn with the known USDC.
+   *  Guarded hard — any other shape throws: never resets a leg that burned
+   *  (double-bridge) or that never swapped (nothing to resume). */
+  resetTradeToSwapped(txSignature: string, atMs: number): DepositRow {
+    const row = this.bySig.get(txSignature);
+    if (!row) throw new Error('resetTradeToSwapped: unknown deposit');
+    if (row.tradeLeg !== 'ALERT') throw new Error('resetTradeToSwapped: leg not parked in ALERT');
+    const swapped = row.history.some((h) => h.leg === 'trade' && h.state === 'SWAPPING_USDC');
+    const burned = row.history.some((h) => h.leg === 'trade' && h.state === 'BRIDGING_CCTP');
+    if (!swapped) throw new Error('resetTradeToSwapped: swap never completed');
+    if (burned) throw new Error('resetTradeToSwapped: burn already fired — never re-drive past a burn');
+    row.tradeLeg = 'SWAPPING_USDC';
+    row.retries = 0;
+    row.history.push({ leg: 'trade', state: 'SWAPPING_USDC', atMs, txHash: null });
+    return row;
+  }
+
+  /** §2.2 recovery: re-arm an ALERT trade leg that NEVER completed a swap
+   *  (no SWAPPING_USDC-with-hash, no burn) back to PENDING_SOL_CONFIRM so
+   *  runTradeLeg can re-run from the top with the recorded principal. The
+   *  caller MUST have proven on-chain that the failed swap did not land. */
+  resetTradeToPending(txSignature: string, atMs: number): DepositRow {
+    const row = this.bySig.get(txSignature);
+    if (!row) throw new Error('resetTradeToPending: unknown deposit');
+    if (row.tradeLeg !== 'ALERT') throw new Error('resetTradeToPending: leg not parked in ALERT');
+    if (row.history.some((h) => h.leg === 'trade' && h.state === 'BRIDGING_CCTP')) {
+      throw new Error('resetTradeToPending: burn already fired — never re-drive past a burn');
+    }
+    if (row.history.some((h) => h.leg === 'trade' && h.state === 'SWAPPING_USDC' && h.txHash)) {
+      throw new Error('resetTradeToPending: a swap landed — that shape belongs to resetTradeToSwapped');
+    }
+    row.tradeLeg = 'PENDING_SOL_CONFIRM';
+    row.retries = 0;
+    row.history.push({ leg: 'trade', state: 'PENDING_SOL_CONFIRM', atMs, txHash: null });
+    return row;
+  }
+
+  /** §2.2 recovery: record a PROVEN-landed swap for an ALERT leg that is
+   *  missing its SWAPPING_USDC transition (the send raced a crash/expiry but
+   *  landed on-chain). Leaves the leg parked in ALERT — but now in the EXACT
+   *  parked-at-burn shape the burn redrive owns, which resumes it with the
+   *  swap's on-chain USDC delta. */
+  recordProvenSwap(txSignature: string, atMs: number, swapSig: string): DepositRow {
+    const row = this.bySig.get(txSignature);
+    if (!row) throw new Error('recordProvenSwap: unknown deposit');
+    if (row.tradeLeg !== 'ALERT') throw new Error('recordProvenSwap: leg not parked in ALERT');
+    if (row.history.some((h) => h.leg === 'trade' && h.state === 'BRIDGING_CCTP')) {
+      throw new Error('recordProvenSwap: burn already fired');
+    }
+    if (row.history.some((h) => h.leg === 'trade' && h.state === 'SWAPPING_USDC' && h.txHash)) {
+      throw new Error('recordProvenSwap: a swap transition already exists');
+    }
+    row.history.push({ leg: 'trade', state: 'SWAPPING_USDC', atMs, txHash: swapSig });
+    return row;
+  }
+
+  /** §2.2 recovery: a swap that BROADCAST (swap_sent marker) but crashed before
+   *  the SWAPPING_USDC advance leaves the leg at PENDING_SOL_CONFIRM with zero
+   *  trade transitions — the unstarted scan would blindly RE-SWAP. Once proven
+   *  landed on-chain, fold the row into the parked-at-burn shape (advance
+   *  PENDING→SWAPPING_USDC(sig)→ALERT) so the burn redrive resumes it with the
+   *  swap's exact USDC delta instead of re-swapping the principal. Guarded: only
+   *  a fresh PENDING leg with no prior trade transition qualifies. */
+  recordProvenSwapFromPending(txSignature: string, atMs: number, swapSig: string): DepositRow {
+    const row = this.bySig.get(txSignature);
+    if (!row) throw new Error('recordProvenSwapFromPending: unknown deposit');
+    if (row.tradeLeg !== 'PENDING_SOL_CONFIRM') {
+      throw new Error('recordProvenSwapFromPending: leg not at PENDING_SOL_CONFIRM');
+    }
+    if (row.history.some((h) => h.leg === 'trade' && h.state !== 'PENDING_SOL_CONFIRM')) {
+      throw new Error('recordProvenSwapFromPending: a trade transition already exists');
+    }
+    row.history.push({ leg: 'trade', state: 'SWAPPING_USDC', atMs, txHash: swapSig });
+    row.tradeLeg = 'ALERT';
+    row.retries = 0;
+    row.history.push({ leg: 'trade', state: 'ALERT', atMs, txHash: null });
+    return row;
+  }
+
   /** A step failed on one leg: bump that leg's retries; at MAX_RETRIES the
    *  LEG (not the whole deposit) parks in ALERT — the other leg proceeds. */
   recordFailure(
@@ -182,6 +269,38 @@ export class DepositTracker {
 
   bufferedUsdc(userId: string): number {
     return this.bufferUsdcByUser.get(userId) ?? 0;
+  }
+
+  /** Withdraw-all clawback: the buffer was paid out in $REX — zero it. */
+  clearBuffer(userId: string): void {
+    this.bufferUsdcByUser.set(userId, 0);
+  }
+
+  /** Restore an accumulated buffer after an optimistic release whose burn then
+   *  FAILED — `bufferOrRelease` already zeroed it, but the USDC never left the
+   *  ATA, so the prior accumulation must not be lost (2026-08-12). */
+  setBufferedUsdc(userId: string, usdc: number): void {
+    this.bufferUsdcByUser.set(userId, usdc);
+  }
+
+  /** M6 persistence hydrate — rebuild from sqlite rows on process start.
+   *  States/histories/retry counters are adopted as-persisted: the FSM
+   *  already vetted every recorded transition when it happened, and dedup
+   *  MUST survive restarts (the in-memory-only form loses it, which is the
+   *  exact failure mode the header warns about). Throws on duplicate sigs. */
+  restore(rows: DepositRow[], buffers: Iterable<[string, number]>): void {
+    for (const row of rows) {
+      if (this.bySig.has(row.txSignature)) {
+        throw new Error(`restore: duplicate tx_signature ${row.txSignature}`);
+      }
+      this.bySig.set(row.txSignature, row);
+    }
+    for (const [userId, usdc] of buffers) this.bufferUsdcByUser.set(userId, usdc);
+  }
+
+  /** All rows (persistence snapshot / ops surface). */
+  rows(): DepositRow[] {
+    return [...this.bySig.values()];
   }
 }
 

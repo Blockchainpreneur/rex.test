@@ -156,6 +156,116 @@ fn rex_conversion_and_unwind() {
 }
 
 #[test]
+fn withdraw_in_rex() {
+    let mut env = Env::new();
+    let rex = env.rex_mint;
+    let user = env.new_user(None, 5);
+    let upk = user.pubkey();
+    let vault_pda = pda::vault(&upk);
+
+    // Seed converted REX: executor converts 0.2 SOL of free balance.
+    let pool = env.pool_state(&rex);
+    let converted = amm_out(pool.token_reserve, SOL / 5, pool.sol_reserve);
+    let ex_pk = env.executor.pubkey();
+    let ixn = ix::convert_excess_to_rex(&ex_pk, &upk, &rex, &test_amm_id(), SOL / 5, converted);
+    send_tx(&mut env.svm, &[ixn], &[&env.executor]).unwrap();
+    assert_eq!(env.token_balance(&vault_pda, &rex), converted);
+
+    // withdraw_rex — vault REX lands in the OWNER's ATA (init_if_needed).
+    let half = converted / 2;
+    send_tx(&mut env.svm, &[ix::withdraw_rex(&upk, &rex, half)], &[&user]).unwrap();
+    assert_eq!(env.token_balance(&upk, &rex), half);
+    assert_eq!(env.token_balance(&vault_pda, &rex), converted - half);
+
+    // withdraw_as_rex — free SOL swaps to REX and is delivered same-ix.
+    let pool = env.pool_state(&rex);
+    let expected = amm_out(pool.token_reserve, SOL / 10, pool.sol_reserve);
+    let vault_pre = env.lamports(&vault_pda);
+    send_tx(
+        &mut env.svm,
+        &[ix::withdraw_as_rex(&upk, &rex, &test_amm_id(), SOL / 10, expected)],
+        &[&user],
+    )
+    .unwrap();
+    assert_eq!(env.lamports(&vault_pda), vault_pre - SOL / 10);
+    assert_eq!(env.token_balance(&upk, &rex), half + expected);
+    // Nothing stranded in the vault ATA by the delivery leg.
+    assert_eq!(env.token_balance(&vault_pda, &rex), converted - half);
+
+    // Composition — both legs in ONE owner-signed tx (the product's default
+    // "withdraw everything in $REX" path).
+    let rest = converted - half;
+    let pool = env.pool_state(&rex);
+    let swap_out = amm_out(pool.token_reserve, SOL / 10, pool.sol_reserve);
+    send_tx(
+        &mut env.svm,
+        &[
+            ix::withdraw_rex(&upk, &rex, rest),
+            ix::withdraw_as_rex(&upk, &rex, &test_amm_id(), SOL / 10, swap_out),
+        ],
+        &[&user],
+    )
+    .unwrap();
+    assert_eq!(env.token_balance(&vault_pda, &rex), 0);
+    assert_eq!(env.token_balance(&upk, &rex), half + expected + rest + swap_out);
+
+    // Free-balance guard: draining below min_reserve + earmark must fail.
+    let lam = env.lamports(&vault_pda);
+    invariants::env::expect_err(
+        send_tx(
+            &mut env.svm,
+            &[ix::withdraw_as_rex(&upk, &rex, &test_amm_id(), lam - MIN_RESERVE + SOL / 100, 0)],
+            &[&user],
+        ),
+        "ConversionBreaksReserve",
+    );
+
+    // Owner-only, forever: another signer cannot move vault REX.
+    let mallory = env.new_user(None, 1);
+    let mpk = mallory.pubkey();
+    let mut stolen = ix::withdraw_rex(&upk, &rex, 1);
+    stolen.accounts[0] = solana_sdk::instruction::AccountMeta::new(mpk, true);
+    stolen.accounts[5] =
+        solana_sdk::instruction::AccountMeta::new(pda::ata(&mpk, &rex), false);
+    invariants::env::expect_err(
+        send_tx(&mut env.svm, &[stolen], &[&mallory]),
+        "ConstraintSeeds",
+    );
+
+    // Same guard on the swap-based path.
+    let mut stolen2 = ix::withdraw_as_rex(&upk, &rex, &test_amm_id(), 1_000_000, 0);
+    stolen2.accounts[0] = solana_sdk::instruction::AccountMeta::new(mpk, true);
+    stolen2.accounts[5] =
+        solana_sdk::instruction::AccountMeta::new(pda::ata(&mpk, &rex), false);
+    invariants::env::expect_err(
+        send_tx(&mut env.svm, &[stolen2], &[&mallory]),
+        "ConstraintSeeds",
+    );
+
+    // Withdraw-forever: a vault pause never blocks owner REX withdrawals.
+    let mut env2 = Env::new();
+    let rex2 = env2.rex_mint;
+    let user2 = env2.new_user(None, 3);
+    let u2 = user2.pubkey();
+    let pool = env2.pool_state(&rex2);
+    let conv = amm_out(pool.token_reserve, SOL / 10, pool.sol_reserve);
+    let ex2 = env2.executor.pubkey();
+    let cvt = ix::convert_excess_to_rex(&ex2, &u2, &rex2, &test_amm_id(), SOL / 10, conv);
+    send_tx(&mut env2.svm, &[cvt], &[&env2.executor]).unwrap();
+    send_tx(&mut env2.svm, &[ix::pause_vault(&u2, true)], &[&user2]).unwrap();
+    send_tx(&mut env2.svm, &[ix::withdraw_rex(&u2, &rex2, conv)], &[&user2]).unwrap();
+    let pool = env2.pool_state(&rex2);
+    let out2 = amm_out(pool.token_reserve, SOL / 20, pool.sol_reserve);
+    send_tx(
+        &mut env2.svm,
+        &[ix::withdraw_as_rex(&u2, &rex2, &test_amm_id(), SOL / 20, out2)],
+        &[&user2],
+    )
+    .unwrap();
+    assert_eq!(env2.token_balance(&u2, &rex2), conv + out2, "paused vault still pays out");
+}
+
+#[test]
 fn resubscribe_after_unsubscribe() {
     let mut env = Env::new();
     let user = env.new_user(None, 3);

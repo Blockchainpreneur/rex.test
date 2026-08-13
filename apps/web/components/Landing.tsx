@@ -7,6 +7,7 @@
 
 import { useMemo } from 'react';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
+import { connectWallet } from '@/lib/connectWallet';
 import { FEE_DISCLOSURE } from '@rexfun/shared';
 import { getStrategies } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
@@ -155,7 +156,7 @@ export default function Landing() {
             Launching soon
           </p>
         ) : (
-          <button type="button" className="btn" onClick={() => setVisible(true)} data-testid="connect">
+          <button type="button" className="btn" onClick={() => connectWallet(setVisible)} data-testid="connect">
             Connect wallet
           </button>
         )}

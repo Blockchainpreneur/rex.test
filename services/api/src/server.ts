@@ -11,14 +11,20 @@ import { DB_ABS_PATH, ENV } from './env.js';
 import { registerActivityRoutes } from './routes/activity.js';
 import { registerPrepareRoutes } from './routes/prepare.js';
 import { registerReferralsRoutes } from './routes/referrals.js';
-import { registerStrategiesRoutes } from './routes/strategies.js';
+import { loadStrategiesRegistry, registerStrategiesRoutes } from './routes/strategies.js';
 import { registerLeadersRoutes } from './routes/leaders.js';
 import { registerVaultRoutes } from './routes/vault.js';
 import { registerHlRoutes, startHlMirror } from './hl/engine.js';
+import { buildFundOperator } from './fund/operator.js';
+import { installJsonBodyParser } from './jsonBodyParser.js';
 import { registerStream } from './ws.js';
 
 async function main(): Promise<void> {
   const app = Fastify({ logger: true });
+
+  // Tolerate an EMPTY application/json body (bodyless POSTs like
+  // /fund/withdraw/:wallet + the same-origin proxy's default content-type).
+  installJsonBodyParser(app);
 
   await app.register(cors, {
     // comma-separated allowlist; deployed web origins (e.g. https://rex.fun)
@@ -36,6 +42,9 @@ async function main(): Promise<void> {
   await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
 
   const db = new Db(DB_ABS_PATH);
+  // trade rows display the registry name for their sid (coherent with the
+  // renamed strategy cards; e.g. on-chain "Momentum" renders as "Vector")
+  db.setDisplayNames(new Map(loadStrategiesRegistry().entries.map((e) => [e.sid, e.name])));
   const chain = new Chain();
 
   registerStrategiesRoutes(app, db);
@@ -48,6 +57,16 @@ async function main(): Promise<void> {
   registerReferralsRoutes(app, db, chain);
   registerPrepareRoutes(app, db, chain);
   registerStream(app, db, chain);
+
+  // M6 mainnet fund (PRD-MAINNET): routes serve on mainnet or under the UI
+  // dev flag; money loops arm only behind NETWORK=mainnet + MAINNET_CONFIRM=1
+  // + provisioned keys (see fund/operator.ts arming model).
+  if (ENV.NETWORK === 'mainnet' || process.env.FUND_UI_DEV === '1') {
+    const fund = buildFundOperator();
+    fund.registerRoutes(app);
+    const armed = fund.start();
+    app.log.info({ fund: armed }, 'fund operator');
+  }
 
   app.get('/health', async () => ({ ok: true, network: ENV.NETWORK }));
 

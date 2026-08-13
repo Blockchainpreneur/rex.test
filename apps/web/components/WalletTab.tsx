@@ -21,6 +21,8 @@ import {
 import type { SheetState } from './AppShell';
 import type { Tab } from './TabBar';
 import { AreaChart, BarChart, Icons, Ring, Toggle } from './ui';
+import { FUND_MODE } from '@/lib/api';
+import FundPanel from './FundPanel';
 
 const TILES: { id: 'deposit' | 'withdraw' | 'referrals' | 'history'; label: string; icon: (s?: number) => React.ReactNode }[] = [
   { id: 'deposit', label: 'Deposit', icon: Icons.deposit },
@@ -123,34 +125,43 @@ export default function WalletTab({
         </button>
       )}
 
-      {/* balance panel — figure + delta + spectral spark + action orbs */}
+      {/* M6 mainnet fund surface (PRD-MAINNET §6.1) — dual balances +
+          deposit address + withdraw pipeline; hidden outside fund mode */}
+      {FUND_MODE && owner ? <FundPanel owner={owner} privacy={privacy} /> : null}
+
+      {/* balance panel — figure + delta + spectral spark + action orbs.
+          In FUND_MODE the FundPanel above is the ONE authoritative balance;
+          the devnet-vault figure + spark are hidden so the user never sees two
+          contradictory totals. The action orbs stay (they're navigation). */}
       <section className="card flex flex-col" style={{ gap: 14, padding: 18 }}>
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="t-label">Total Balance</span>
-              <button
-                type="button"
-                aria-label="Toggle privacy"
-                className="text-2"
-                onClick={togglePrivacy}
-              >
-                {privacy ? Icons.eyeOff(15) : Icons.eye(15)}
+        {!FUND_MODE && (
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="t-label">Total Balance</span>
+                <button
+                  type="button"
+                  aria-label="Toggle privacy"
+                  className="text-2"
+                  onClick={togglePrivacy}
+                >
+                  {privacy ? Icons.eyeOff(15) : Icons.eye(15)}
+                </button>
+              </div>
+              <button type="button" aria-label="Toggle currency" className="text-left" onClick={toggleCurrency}>
+                <span className="t-balance block" style={{ fontSize: 32 }}>
+                  {privacy ? MASK : currency === 'usd' ? fmtUsd(totalSol * solPrice) : fmtSol(totalSol)}
+                </span>
               </button>
-            </div>
-            <button type="button" aria-label="Toggle currency" className="text-left" onClick={toggleCurrency}>
-              <span className="t-balance block" style={{ fontSize: 32 }}>
-                {privacy ? MASK : currency === 'usd' ? fmtUsd(totalSol * solPrice) : fmtSol(totalSol)}
+              <span className={`t-label mt-0.5 block ${delta24 >= 0 ? 'pnl-pos' : 'pnl-neg'}`}>
+                {privacy ? MASK : `${fmtSol(delta24, { sign: true })} · 24h`}
               </span>
-            </button>
-            <span className={`t-label mt-0.5 block ${delta24 >= 0 ? 'pnl-pos' : 'pnl-neg'}`}>
-              {privacy ? MASK : `${fmtSol(delta24, { sign: true })} · 24h`}
-            </span>
+            </div>
+            <div style={{ width: 128, flexShrink: 0, paddingTop: 6 }}>
+              <AreaChart data={privacy ? [0, 0] : spark7d} width={128} height={52} variant="spectral" />
+            </div>
           </div>
-          <div style={{ width: 128, flexShrink: 0, paddingTop: 6 }}>
-            <AreaChart data={privacy ? [0, 0] : spark7d} width={128} height={52} variant="spectral" />
-          </div>
-        </div>
+        )}
 
         <div className="flex items-start" style={{ gap: 8 }}>
           {TILES.map((t) => (
@@ -198,18 +209,22 @@ export default function WalletTab({
         </section>
       )}
 
-      <div className="card flex flex-col gap-1">
-        <div className="flex items-center justify-between">
-          <span className="t-label">Free SOL</span>
-          <span className="t-metric">{privacy ? MASK : fmtSol(vault.freeSol)}</span>
+      {/* devnet-vault SOL breakdown — hidden in FUND_MODE (the mainnet fund has
+          no per-vault free-SOL / realized-PnL concept; the FundPanel is truth). */}
+      {!FUND_MODE && (
+        <div className="card flex flex-col gap-1">
+          <div className="flex items-center justify-between">
+            <span className="t-label">Free SOL</span>
+            <span className="t-metric">{privacy ? MASK : fmtSol(vault.freeSol)}</span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="t-label">Realized PnL</span>
+            <span className={`t-metric ${vault.realizedPnlSol >= 0 ? 'pnl-pos' : 'pnl-neg'}`}>
+              {privacy ? MASK : fmtSol(vault.realizedPnlSol, { sign: true })}
+            </span>
+          </div>
         </div>
-        <div className="flex items-center justify-between">
-          <span className="t-label">Realized PnL</span>
-          <span className={`t-metric ${vault.realizedPnlSol >= 0 ? 'pnl-pos' : 'pnl-neg'}`}>
-            {privacy ? MASK : fmtSol(vault.realizedPnlSol, { sign: true })}
-          </span>
-        </div>
-      </div>
+      )}
 
       {/* performance instruments — bars + ring, figures over words */}
       <section className="grid grid-cols-5" style={{ gap: 'var(--gap)' }}>

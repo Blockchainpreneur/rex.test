@@ -1,14 +1,19 @@
 'use client';
 
-// Deposit sheet — chips 1/5/10/Max, one signature (incl. init_vault on first
-// deposit — kind `deposit_init`, server composes). §6.6 REX line verbatim:
-// §2.4b split line (REX_SPLIT_LINE verbatim) — no further in-app explanation.
+// Deposit sheet — chips 0.1/0.5/1/Max, one signature.
+// · Devnet (non-custodial): program `deposit_init` (server composes the tx).
+// · FUND_MODE (custodial mainnet): a plain SOL transfer from the CONNECTED
+//   wallet → the user's per-user HD deposit address, signed & sent by Phantom
+//   in-app. No manual address copying — connect, pick an amount, approve.
+//   (A collapsible "send manually" fallback keeps the raw address available.)
 
 import { useEffect, useState } from 'react';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
+import { PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 import { REX_SPLIT_LINE } from '@rexfun/shared';
-import { fmtSol } from '@/lib/format';
+import { fmtSol, shortAddr } from '@/lib/format';
 import { prepareSignSend } from '@/lib/tx';
+import { FUND_MODE, IS_MAINNET, getFundAddress } from '@/lib/api';
 import Sheet from './Sheet';
 
 const FEE_BUFFER_SOL = 0.01; // keep dust for the tx fee on Max
@@ -16,9 +21,11 @@ const FEE_BUFFER_SOL = 0.01; // keep dust for the tx fee on Max
 export function DepositBody({
   owner,
   onDone,
+  custodial = false,
 }: {
   owner: string;
   onDone: () => void;
+  custodial?: boolean;
 }) {
   const { connection } = useConnection();
   const wallet = useWallet();
@@ -27,6 +34,29 @@ export function DepositBody({
   const [custom, setCustom] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [okSig, setOkSig] = useState<string | null>(null);
+  // custodial HD deposit address (destination of the signed transfer)
+  const [custodialAddr, setCustodialAddr] = useState<string | null>(null);
+  // server-enforced minimum (SOL) — below it the deposit parks server-side, so
+  // the button must refuse to sign the transfer at all
+  const [minSol, setMinSol] = useState<number | null>(null);
+  const [showManual, setShowManual] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!custodial) return;
+    let alive = true;
+    getFundAddress(owner)
+      .then((a) => {
+        if (!alive) return;
+        setCustodialAddr(a.depositAddress);
+        if (typeof a.minDepositSol === 'number' && a.minDepositSol > 0) setMinSol(a.minDepositSol);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [custodial, owner]);
 
   useEffect(() => {
     let alive = true;
@@ -34,14 +64,10 @@ export function DepositBody({
     const load = () => {
       connection
         .getBalance(wallet.publicKey!)
-        .then((l) => {
-          if (alive) setWalletSol(l / 1e9);
-        })
+        .then((l) => alive && setWalletSol(l / 1e9))
         .catch(() => undefined);
     };
     load();
-    // keep polling while the sheet is open: a wallet funded AFTER the sheet
-    // mounted must unblock without the user having to close and reopen
     const id = setInterval(load, 5_000);
     return () => {
       alive = false;
@@ -50,8 +76,6 @@ export function DepositBody({
   }, [connection, wallet.publicKey]);
 
   const maxSol = walletSol != null ? Math.max(0, walletSol - FEE_BUFFER_SOL) : null;
-  // Small-wallet friendly (no minimums — user directive 2026-08-03): tiny
-  // chips plus a free-form amount field so any balance can fund.
   const chips: { label: string; value: number | null }[] = [
     { label: '0.1', value: 0.1 },
     { label: '0.5', value: 0.5 },
@@ -59,31 +83,69 @@ export function DepositBody({
     { label: 'Max', value: maxSol },
   ];
 
-  // A known POSITIVE balance caps the submit; unknown balance (RPC hiccup)
-  // AND an exact 0 stay permissive — a stale/failed read must never dead-end
-  // the flow. Preflight simulation is the final validator either way.
   const zeroBalance = walletSol === 0;
   const overMax =
     amount != null && maxSol != null && walletSol != null && walletSol > 0 && amount > maxSol + 1e-9;
+  // Below the server minimum the transfer would land but park unprocessed —
+  // refuse to sign it instead of promising "credited automatically".
+  const belowMin = custodial && amount != null && minSol != null && amount < minSol - 1e-9;
+
+  // custodial needs sendTransaction + the destination address; program flow needs signTransaction
+  const walletReady = custodial ? !!wallet.sendTransaction && !!custodialAddr : !!wallet.signTransaction;
 
   const deposit = async () => {
-    if (busy || !amount || amount <= 0 || overMax || !wallet.signTransaction) return;
+    if (busy || !amount || amount <= 0 || overMax || belowMin || !walletReady) return;
     setBusy(true);
     setError(null);
+    setOkSig(null);
     try {
-      await prepareSignSend(connection, wallet as never, 'deposit_init', owner, {
-        lamports: Math.round(amount * 1e9),
-      });
-      onDone();
+      const lamports = Math.round(amount * 1e9);
+      if (custodial) {
+        // Signed SOL transfer: connected wallet → HD deposit address. Phantom
+        // shows the approval; on approval the SOL lands at the custodial
+        // address and the fund watcher credits it (once armed).
+        const from = wallet.publicKey!;
+        const to = new PublicKey(custodialAddr!);
+        const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash('finalized');
+        const tx = new Transaction({ feePayer: from, blockhash, lastValidBlockHeight }).add(
+          SystemProgram.transfer({ fromPubkey: from, toPubkey: to, lamports }),
+        );
+        const sig = await wallet.sendTransaction(tx, connection);
+        // We hold a signature → Phantom already broadcast the transfer. Show
+        // success NOW and let the fund watcher credit it on-chain. A public
+        // RPC's confirmTransaction frequently times out even when the tx
+        // succeeds (the "failed but it charged me seconds later" bug), so we
+        // must NEVER surface a confirm timeout as a failure once we have a sig.
+        setOkSig(sig);
+        onDone();
+        void connection
+          .confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, 'confirmed')
+          .catch(() => undefined);
+      } else {
+        await prepareSignSend(connection, wallet as never, 'deposit_init', owner, { lamports });
+        onDone();
+      }
     } catch (e) {
-      // surface the REAL reason (rejected signature, RPC refusal, timeout) —
-      // a generic line hides the one fact the user needs to self-serve
       const msg = e instanceof Error && e.message ? e.message.slice(0, 90) : '';
       setError(msg ? `Transaction failed — ${msg}` : 'Transaction failed. Try again.');
     } finally {
       setBusy(false);
     }
   };
+
+  if (okSig) {
+    return (
+      <div className="flex flex-col gap-3 pb-2 text-center" data-testid="deposit-success">
+        <p className="t-metric">Deposit sent ✓</p>
+        <p className="t-label">
+          {fmtSol(amount ?? 0)} on its way — credited automatically. It settles into $REX shortly.
+        </p>
+        <p className="t-label" style={{ fontFamily: 'var(--font-mono, ui-monospace, monospace)' }}>
+          {shortAddr(okSig)}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-4 pb-2">
@@ -127,12 +189,21 @@ export function DepositBody({
           Not enough SOL — max {fmtSol(Math.max(0, maxSol ?? 0))}
         </p>
       )}
-      {zeroBalance && (
-        <p className="t-label text-center" data-testid="deposit-zero-balance">
-          This wallet has no SOL on Devnet yet — it refreshes here automatically once funded
+      {belowMin && (
+        <p className="t-label pnl-neg text-center" data-testid="deposit-below-min">
+          Minimum deposit is {fmtSol(minSol ?? 0)}
         </p>
       )}
-      {/* §2.4b line — the only in-app split explanation */}
+      {custodial && minSol != null && !belowMin && (
+        <p className="t-label text-center" data-testid="deposit-min-hint" style={{ opacity: 0.7 }}>
+          Min {fmtSol(minSol)}
+        </p>
+      )}
+      {zeroBalance && (
+        <p className="t-label text-center" data-testid="deposit-zero-balance">
+          This wallet has no SOL{IS_MAINNET ? '' : ' on Devnet'} yet — it refreshes automatically once funded
+        </p>
+      )}
       <p className="t-label text-center" data-testid="rex-line">
         {REX_SPLIT_LINE}
       </p>
@@ -140,12 +211,43 @@ export function DepositBody({
       <button
         type="button"
         className="btn"
-        disabled={busy || !amount || amount <= 0 || overMax || !wallet.signTransaction}
+        disabled={busy || !amount || amount <= 0 || overMax || belowMin || !walletReady}
         data-testid="deposit-submit"
         onClick={() => void deposit()}
       >
-        Deposit
+        {busy ? 'Confirm in your wallet…' : custodial ? 'Deposit with Phantom' : 'Deposit'}
       </button>
+
+      {custodial && (
+        <div className="flex flex-col items-center gap-1">
+          <button
+            type="button"
+            className="t-label"
+            style={{ background: 'none', border: 0, opacity: 0.7, cursor: 'pointer' }}
+            onClick={() => setShowManual((s) => !s)}
+            data-testid="deposit-manual-toggle"
+          >
+            {showManual ? 'Hide manual address' : 'Or send manually'}
+          </button>
+          {showManual && (
+            <button
+              type="button"
+              className="chip w-full text-center"
+              data-testid="custodial-deposit-address"
+              disabled={!custodialAddr}
+              onClick={async () => {
+                if (!custodialAddr) return;
+                await navigator.clipboard.writeText(custodialAddr).catch(() => undefined);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1400);
+              }}
+              style={{ fontFamily: 'var(--font-mono, ui-monospace, monospace)' }}
+            >
+              {custodialAddr ? shortAddr(custodialAddr) : 'Loading…'} {copied ? '✓ copied' : '⧉'}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -163,7 +265,7 @@ export default function DepositSheet({
 }) {
   return (
     <Sheet open={open} onClose={onClose} title="Deposit">
-      <DepositBody owner={owner} onDone={onDone} />
+      <DepositBody owner={owner} onDone={onDone} custodial={FUND_MODE} />
     </Sheet>
   );
 }

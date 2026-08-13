@@ -35,6 +35,7 @@ export const StrategyPublicSchema = z
   .object({
     id: z.number(),
     name: z.string(),
+    leaderId: z.number().optional(),
     riskBand: z.union([z.literal(0), z.literal(1), z.literal(2)]),
     roi7d: z.number(),
     winRate: z.number(),
@@ -60,6 +61,7 @@ export const VaultPublicSchema = z
     lossCarryBySid: z.record(z.string(), z.number()),
     realizedPnlSol: z.number(),
     totalBalanceLamports: z.number(), // free + open basis + REX at cost — single opaque number
+    withdrawableLamports: z.number(), // free SOL + converted value (aggregate lamports)
     claimableSol: z.number(),
     referredBy: z.boolean(),
   })
@@ -133,6 +135,7 @@ export const PrepareRequestSchema = z
       'deposit_init',
       'withdraw',
       'withdraw_with_unwind',
+      'withdraw_rex',
       'subscribe',
       'set_allocation',
       'unsubscribe',

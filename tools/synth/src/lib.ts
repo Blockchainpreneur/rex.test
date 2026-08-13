@@ -551,6 +551,8 @@ export interface StrategyEntry {
   sid: number;
   leader: string;
   name: string;
+  /** HL leader id this strategy mirrors on the Home tab (.keys/leaders.json) */
+  leaderId?: number;
   riskBand: number;
   keyfile: string;
 }

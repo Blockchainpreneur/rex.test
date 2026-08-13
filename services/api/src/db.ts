@@ -90,6 +90,9 @@ function safeRead<T>(fallback: T, fn: () => T): T {
 
 export class Db {
   readonly raw: Database.Database;
+  /** sid → display name from the strategies registry (display join only —
+   *  keeps trade rows coherent with the renamed strategy cards). */
+  private displayNames = new Map<number, string>();
 
   constructor(dbPath: string) {
     this.raw = new Database(dbPath);
@@ -134,12 +137,16 @@ export class Db {
 
   // ── completed trades (read-only; the ONLY trade surface — closed round-trips)
 
+  setDisplayNames(names: Map<number, string>): void {
+    this.displayNames = names;
+  }
+
   private mapTrade(r: CompletedTradeRow): TradePublic {
     return {
       id: r.id,
       mint: r.mint,
       symbol: r.symbol,
-      strategyName: r.strategy_name ?? `Strategy ${r.sid}`,
+      strategyName: this.displayNames.get(r.sid) ?? r.strategy_name ?? `Strategy ${r.sid}`,
       entryTs: r.entry_ts,
       exitTs: r.exit_ts,
       durationS: r.duration_s,
@@ -251,6 +258,14 @@ export class Db {
   }
 
   // ── vaults (API upserts on first-connect; engine owns the money columns) ───
+
+  /** Read an engine-published kv value (engine is the sole writer). */
+  kvGet(key: string): string | null {
+    const row = this.raw
+      .prepare('SELECT value FROM engine_kv WHERE key = ?')
+      .get(key) as { value: string } | undefined;
+    return row?.value ?? null;
+  }
 
   getVaultRow(owner: string): VaultRow | undefined {
     return this.raw.prepare('SELECT * FROM vaults WHERE owner = ?').get(owner) as

@@ -125,6 +125,26 @@ Deposits remain SOL-only. Every deposit auto-splits **50/50**:
 - **Paper-mode boundary (devnet):** the pool ledger runs over LIVE Hyperliquid fills/marks; the
   actual SOL→USDC bridge + HL account custody is the mainnet milestone (out of scope until M6+).
 
+### 2.4c Withdrawals pay out in $REX (2026-08-04 user directive — SUPERSEDES the SOL payout)
+Every user withdrawal is delivered to the owner's wallet **as $REX**, one owner-signed
+transaction. Two additive owner-only instructions (custody rules unchanged — owner-signature-only,
+forever; no admin/executor path):
+- `withdraw_rex(qty)` — transfers already-converted REX `vault_rex_ata → owner ATA`
+  (init_if_needed, payer owner). No AMM, no slippage, no fee.
+- `withdraw_as_rex(lamports, min_out)` — swaps **free** SOL → REX (same whitelist/venue rules
+  and free-balance post-check as `convert_excess_to_rex`) and delivers the output to the owner
+  ATA in the same instruction. No fee.
+Client sends only the TOTAL value (`/tx/prepare` kind `withdraw_rex`, params `{lamports}`);
+the **server sizes the legs** from live chain state — converted REX first, free-SOL swap for the
+remainder — so raw REX quantities never travel to the client (A9). UI max = `withdrawableLamports`
+(new `VaultPublic` aggregate: free SOL + engine-published converted value at the live pool price).
+Engine accounting: a vault-ATA REX drop between reconcile passes (no lamport residual) is
+`REX_WITHDRAW_DETECTED` — `cum_net_usd` and `converted_usd` shrink by its pool-priced USD value
+(both floored at 0), so both §2.4b split targets re-equilibrate on the remaining stake; the
+`withdraw_as_rex` SOL leg is a plain `WITHDRAW_DETECTED` residual. Legacy kinds
+`withdraw`/`withdraw_with_unwind` remain valid at the API for tests/back-compat; the UI no longer
+uses them.
+
 ### 2.5 Capacity
 `max_aum = 0.25 × median_pool_liquidity(strategy's 90d pools) ÷ typical_position_fraction`; weekly recompute; ratchet only after 14 days of green §8 at current AUM. Card shows capacity bar at ≥90% ("Nearly full" — the scarcity lever).
 
@@ -229,7 +249,7 @@ On-chain PDAs are truth; DB mirrors for UI. Per active vault every 60 s: fetch l
 Radii 16/14/12/999 (card/tile/avatar/pill) · gutter 16, card gap 12, padding 16 · one grotesk (Inter/Geist): balance 40/700, section 17/600, card title 16/600, metric 15/600, label 12/500, pill 11/500 · **all numerals `tabular-nums`** · motion 150–220 ms spring on state change only · green/red = PnL only (sole green fills: toggle-on, active tab).
 
 ### 6.1 Home
-Header `Rex.fun` + bell. Balance: `Total Balance` + privacy eye (masks app-wide); USD figure (tap ↔ SOL, persisted) = free SOL + open basis + REX at cost, at live SOL price. **24h Δ and sparkline = realized only** — balance moves in discrete steps at trade close ("the app pays you in events" — intended mechanic). Tiles ×4: `Deposit · Withdraw · Referrals · History`. Sections: `Strategies` (subscribed; `Discover` below) · `Recent trades` (completed only). **CLAIM bar** sticky above tabs when `accrued > 0`: `CLAIM ◆ 0.42 SOL` → tap → one signature → balance step-up. Tabs: `Home · Strategies · Activity · Wallet`.
+Header `Rex.fun` + bell. Balance: `Total Balance` + privacy eye (masks app-wide); USD figure (tap ↔ SOL, persisted) = free SOL + open basis + REX at cost, at live SOL price. **Mainnet custodial fund (FUND_MODE), user directive 2026-08-11: `Total Balance` = the SUM of all resources = $REX value (held) + Copy/Hyperliquid equity (delegated). The two components render SEPARATELY in the two tiles beneath (`In $REX` with token qty · `In Copy`), so a $REX price move never reads as a strategy loss — the headline is a portfolio SUM, never a combined PnL (§6.1 dual-stream reasoning preserved; the Wallet panel keeps the strict split).** **24h Δ and sparkline = realized only** — balance moves in discrete steps at trade close ("the app pays you in events" — intended mechanic). Tiles ×4: `Deposit · Withdraw · Referrals · History`. Sections: `Strategies` (subscribed; `Discover` below) · `Recent trades` (completed only). **CLAIM bar** sticky above tabs when `accrued > 0`: `CLAIM ◆ 0.42 SOL` → tap → one signature → balance step-up. Tabs: `Home · Strategies · Activity · Wallet`.
 
 ### 6.2 Strategy card (reference grammar exact)
 Name · `Spot` pill · toggle top-right (subscription; copy under toggle-off: "Pausing stops new entries; exits keep mirroring" — A5) · sparkline = strategy realized equity 7d + thin line = your realized copy equity when subscribed · metrics `ROI (7D)` / `Win rate` / `Risk` (tap → §2.1 definition). Sheet: allocation stepper, aggregate deployed/free (A9 — aggregate lamports only, never mint-level), your realized PnL, fidelity % + median match ms, loss credit, last 10 completed strategy trades, fee line §1.4 verbatim, unsubscribe (+ loss-credit forfeit disclosure). Capacity bar ≥90%.

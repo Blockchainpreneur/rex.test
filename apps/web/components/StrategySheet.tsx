@@ -19,6 +19,7 @@ import {
   tradePnlSol,
 } from '@/lib/format';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
+import { connectWallet } from '@/lib/connectWallet';
 import { prepareSignSend } from '@/lib/tx';
 import Sheet from './Sheet';
 import { AreaChart } from './ui';
@@ -85,20 +86,27 @@ export default function StrategySheet({
     setError(null);
     try {
       const params: Record<string, unknown> = { sid: strategy.id };
-      if (kind !== 'unsubscribe') params.lamports = Math.round(amount * 1e9);
+      // API contract: subscribe/set_allocation take `allocation` (base units)
+      if (kind !== 'unsubscribe') params.allocation = Math.round(amount * 1e9);
       await prepareSignSend(connection, wallet as never, kind, owner, params);
       onChanged();
       onClose();
-    } catch {
-      setError('Transaction failed. Try again.');
+    } catch (e) {
+      const msg = e instanceof Error && e.message ? e.message.slice(0, 90) : '';
+      setError(msg ? `Transaction failed — ${msg}` : 'Transaction failed. Try again.');
     } finally {
       setBusy(false);
     }
   };
 
+  const capacityPct =
+    strategy.capacityPct <= 1 ? strategy.capacityPct * 100 : strategy.capacityPct;
   const canSubmit =
     amount >= MIN_ALLOC_SOL && amount <= maxAllocSol + 1e-9 && !busy && wallet.signTransaction;
   const increaseNote = subscribed && amount > allocSol;
+  // Funded-zero dead-end: without free SOL the stepper can never reach the
+  // minimum — say why instead of a forever-disabled button.
+  const needsFunds = !guest && maxAllocSol < MIN_ALLOC_SOL;
 
   return (
     <Sheet open={open} onClose={onClose} title={strategy.name}>
@@ -175,17 +183,17 @@ export default function StrategySheet({
           </p>
         )}
 
-        {/* capacity ≥90% */}
-        {strategy.capacityPct >= 90 && (
+        {/* capacity ≥90% (API serves a 0–1 fraction; normalize like winRate) */}
+        {capacityPct >= 90 && (
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
               <span className="t-label">Nearly full</span>
-              <span className="t-label">{Math.min(100, Math.round(strategy.capacityPct))}%</span>
+              <span className="t-label">{Math.min(100, Math.round(capacityPct))}%</span>
             </div>
             <div className="capacity-track">
               <div
                 className="capacity-fill"
-                style={{ width: `${Math.min(100, strategy.capacityPct)}%` }}
+                style={{ width: `${Math.min(100, capacityPct)}%` }}
               />
             </div>
           </div>
@@ -214,9 +222,14 @@ export default function StrategySheet({
         </p>
 
         {error && <p className="t-label pnl-neg">{error}</p>}
+        {needsFunds && (
+          <p className="t-label" data-testid="needs-funds">
+            Deposit SOL to start copying — your free balance is empty
+          </p>
+        )}
 
         {guest ? (
-          <button type="button" className="btn" onClick={() => openWalletModal(true)}>
+          <button type="button" className="btn" onClick={() => connectWallet(openWalletModal)}>
             Connect wallet to start copying
           </button>
         ) : (

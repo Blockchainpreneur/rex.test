@@ -9,60 +9,10 @@
 
 import { useState } from 'react';
 import type { LeaderPublic } from '@rexfun/shared';
+import { basisFor } from './basis';
 import { AreaChart, Icons } from './ui';
 
 type Win = keyof LeaderPublic['pnl']; // 'd1' | 'd7' | 'd30' | 'all'
-
-/* Operating basis per strategy archetype — keyed by the desc prefix (the
- * part before "—"). Educational prose only: no addresses, no positions,
- * no fee figures (PRD hard rules). */
-const BASIS: Record<string, { rows: [string, string][] }> = {
-  Momentum: {
-    rows: [
-      ['Thesis', 'Strong directional moves persist longer than the market prices in.'],
-      ['Entry', 'Joins confirmed directional expansion — never predicts the turn, follows it.'],
-      ['Exit', 'Trailing stops ratchet behind price; winners run, losers are cut at structure.'],
-      ['Risk', 'Position size scales with volatility; exposure drops fast in chop.'],
-    ],
-  },
-  Scalper: {
-    rows: [
-      ['Thesis', 'Short-lived liquidity imbalances leave predictable micro-moves.'],
-      ['Entry', 'High-frequency entries where order-flow shows one-sided pressure.'],
-      ['Exit', 'Seconds-to-minutes holds; fixed small targets, immediate invalidation cuts.'],
-      ['Risk', 'Many small independent bets — no single trade can matter.'],
-    ],
-  },
-  'Mean reversion': {
-    rows: [
-      ['Thesis', 'In ranging regimes, extremes revert to value more often than they extend.'],
-      ['Entry', 'Fades stretched moves at statistical extremes inside established ranges.'],
-      ['Exit', 'Takes profit back at the mean; hard stop if the range breaks against it.'],
-      ['Risk', 'Stands aside in trending regimes — regime filter gates every entry.'],
-    ],
-  },
-  Breakout: {
-    rows: [
-      ['Thesis', 'Structural levels concentrate stops and orders; breaks travel far.'],
-      ['Entry', 'Buys strength through key structural levels after compression.'],
-      ['Exit', 'Asymmetric: small risk under the level, multiples of it on continuation.'],
-      ['Risk', 'Sized so failed breaks cost a fraction of what real ones pay.'],
-    ],
-  },
-  Rotation: {
-    rows: [
-      ['Thesis', 'Capital rotates; relative strength today predicts leadership tomorrow.'],
-      ['Entry', 'Concentrates into what is outperforming the market basket.'],
-      ['Exit', 'Rotates out as relative strength decays — momentum of the LEADERBOARD.'],
-      ['Risk', 'Diversifies across the strongest names, never all-in on one.'],
-    ],
-  },
-};
-
-function basisFor(desc: string): { rows: [string, string][] } | null {
-  const key = desc.split('—')[0]?.trim() ?? '';
-  return BASIS[key] ?? null;
-}
 
 const WINDOWS: { key: Win; label: string }[] = [
   { key: 'd1', label: '1D' },

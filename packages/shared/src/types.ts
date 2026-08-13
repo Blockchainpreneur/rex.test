@@ -50,6 +50,8 @@ export interface LeaderPublic {
 export interface StrategyPublic {
   id: number;
   name: string;
+  /** HL leader id this strategy mirrors on the Home tab (display join only) */
+  leaderId?: number;
   riskBand: 0 | 1 | 2;
   roi7d: number;
   winRate: number;
@@ -71,6 +73,9 @@ export interface VaultPublic {
   lossCarryBySid: Record<string, number>;
   realizedPnlSol: number;
   totalBalanceLamports: number; // free + open basis + REX at cost — single opaque number
+  /** Aggregate lamports the owner can withdraw now (free SOL + converted
+   *  value at the live pool price). Withdrawals pay out in $REX (§2.4). */
+  withdrawableLamports: number;
   claimableSol: number;
   referredBy: boolean;
 }
@@ -90,5 +95,5 @@ export type StreamMsg =
   | { type: 'claim'; payload: { claimableSol: number } };
 
 export type PrepareKind =
-  | 'deposit_init' | 'withdraw' | 'withdraw_with_unwind' | 'subscribe'
+  | 'deposit_init' | 'withdraw' | 'withdraw_with_unwind' | 'withdraw_rex' | 'subscribe'
   | 'set_allocation' | 'unsubscribe' | 'claim';

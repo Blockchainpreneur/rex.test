@@ -26,6 +26,15 @@ function deserialize(txBase64: string): AnyTx {
   }
 }
 
+/** Surface the on-chain program's own message ("allocations exceed free
+ *  SOL") instead of the raw simulation blob — sheets render e.message. */
+function friendlyChainError(e: unknown): Error {
+  const logs = (e as { logs?: string[] }).logs ?? [];
+  const line = logs.find((l) => l.includes('Error Message:'));
+  if (line) return new Error(line.split('Error Message:')[1]!.trim());
+  return e instanceof Error ? e : new Error('transaction failed');
+}
+
 export async function prepareSignSend(
   connection: Connection,
   wallet: SignerLike,
@@ -37,10 +46,14 @@ export async function prepareSignSend(
   const tx = deserialize(prepared.txBase64);
   const signed = await wallet.signTransaction(tx);
   const raw = signed.serialize();
-  const signature = await connection.sendRawTransaction(raw as Uint8Array, {
-    skipPreflight: false,
-    maxRetries: 3,
-  });
+  const signature = await connection
+    .sendRawTransaction(raw as Uint8Array, {
+      skipPreflight: false,
+      maxRetries: 3,
+    })
+    .catch((e: unknown) => {
+      throw friendlyChainError(e);
+    });
   await connection.confirmTransaction(
     {
       signature,

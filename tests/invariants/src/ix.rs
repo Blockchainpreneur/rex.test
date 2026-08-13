@@ -240,6 +240,54 @@ pub fn owner_swap_rex_to_sol(
     }
 }
 
+pub fn withdraw_rex(owner: &Pubkey, rex_mint: &Pubkey, qty: u64) -> Instruction {
+    let vault = pda::vault(owner);
+    Instruction {
+        program_id: rexfun_id(),
+        accounts: vec![
+            w(*owner, true),
+            r(pda::config(), false),
+            r(vault, false),
+            r(*rex_mint, false),
+            w(pda::ata(&vault, rex_mint), false),
+            w(pda::ata(owner, rex_mint), false),
+            r(spl_token_id(), false),
+            r(spl_ata_id(), false),
+            r(system_program::id(), false),
+        ],
+        data: Data::new("withdraw_rex").u64(qty).done(),
+    }
+}
+
+pub fn withdraw_as_rex(
+    owner: &Pubkey,
+    rex_mint: &Pubkey,
+    amm_program: &Pubkey,
+    lamports: u64,
+    min_out: u64,
+) -> Instruction {
+    let vault = pda::vault(owner);
+    let pool = pda::pool(rex_mint);
+    Instruction {
+        program_id: rexfun_id(),
+        accounts: vec![
+            w(*owner, true),
+            r(pda::config(), false),
+            w(vault, false),
+            r(*rex_mint, false),
+            w(pda::ata(&vault, rex_mint), false),
+            w(pda::ata(owner, rex_mint), false),
+            w(pool, false),
+            w(pda::ata(&pool, rex_mint), false),
+            r(*amm_program, false),
+            r(spl_token_id(), false),
+            r(spl_ata_id(), false),
+            r(system_program::id(), false),
+        ],
+        data: Data::new("withdraw_as_rex").u64(lamports).u64(min_out).done(),
+    }
+}
+
 // ── rexfun_vault: executor ───────────────────────────────────────────────────
 
 pub struct CopyArgs {

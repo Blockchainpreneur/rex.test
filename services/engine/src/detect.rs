@@ -18,6 +18,7 @@ use tokio::sync::{mpsc, Mutex};
 use tracing::{info, warn};
 
 use crate::db::Db;
+use crate::rpc::Rpc;
 use crate::types::{now_ms, now_ts};
 
 /// A raw detected leader transaction, pre-extraction.
@@ -88,6 +89,94 @@ pub fn spawn_leader_watchers(
     }
 }
 
+/// HTTP polling fallback (2026-08-05): devnet's logsSubscribe mentions filter
+/// goes silently deaf for long stretches — subscriptions succeed, nothing is
+/// ever pushed, and the stale-stream guard alone just resubscribes into the
+/// same dead endpoint. Poll getSignaturesForAddress per leader as a second
+/// detection source; the shared Dedup makes WS + polling safe together. The
+/// cursor starts at the CURRENT newest signature so a (re)start never replays
+/// stale leader fills.
+const POLL_SECS: u64 = 5;
+
+pub fn spawn_leader_pollers(
+    rpc: Arc<Rpc>,
+    leaders: Vec<(Pubkey, u16)>,
+    dedup: Arc<Dedup>,
+    tx: mpsc::Sender<Detected>,
+) {
+    use solana_client::rpc_client::GetConfirmedSignaturesForAddress2Config;
+    use solana_sdk::signature::Signature;
+    use std::str::FromStr;
+
+    for (leader, sid) in leaders {
+        let rpc = rpc.clone();
+        let dedup = dedup.clone();
+        let tx = tx.clone();
+        tokio::spawn(async move {
+            let mut cursor: Option<Signature> = None;
+            loop {
+                let until = cursor;
+                let res = rpc
+                    .once("poll_leader_sigs", || {
+                        rpc.client.get_signatures_for_address_with_config(
+                            &leader,
+                            GetConfirmedSignaturesForAddress2Config {
+                                before: None,
+                                until,
+                                limit: Some(16),
+                                commitment: Some(CommitmentConfig::confirmed()),
+                            },
+                        )
+                    })
+                    .await;
+                match res {
+                    Ok(sigs) => {
+                        if let Some(newest) = sigs.first() {
+                            if let Ok(s) = Signature::from_str(&newest.signature) {
+                                let first_pass = cursor.is_none();
+                                cursor = Some(s);
+                                if !first_pass {
+                                    // oldest → newest so copies keep leader order
+                                    for e in sigs.iter().rev() {
+                                        if e.err.is_some() {
+                                            continue;
+                                        }
+                                        if !dedup.claim(&e.signature).await.unwrap_or(false) {
+                                            continue;
+                                        }
+                                        let d = Detected {
+                                            leader,
+                                            sid,
+                                            signature: e.signature.clone(),
+                                            slot: e.slot,
+                                            detect_ms: now_ms(),
+                                        };
+                                        if tx.send(d).await.is_err() {
+                                            return; // engine shutting down
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        // -32020 "Transaction not found": the load-balanced
+                        // devnet RPC can land on a node that hasn't indexed
+                        // our `until` cursor yet — reset it (re-init pass,
+                        // no replay) instead of erroring forever on lagging
+                        // nodes; the shared dedup absorbs any overlap.
+                        if e.to_string().contains("-32020") {
+                            cursor = None;
+                        }
+                        warn!(leader = %leader, sid, err = %e, "leader sig poll failed");
+                    }
+                }
+                tokio::time::sleep(Duration::from_secs(POLL_SECS)).await;
+            }
+        });
+    }
+}
+
 async fn watch_one(
     ws_url: &str,
     leader: Pubkey,
@@ -107,7 +196,27 @@ async fn watch_one(
         .map_err(|e| anyhow!("logs_subscribe({leader}): {e}"))?;
     info!(leader = %leader, sid, "leader watcher subscribed");
 
-    while let Some(resp) = stream.next().await {
+    // Stale-stream watchdog: a half-dead devnet WS keeps the subscription
+    // open but never pushes — `next()` would then block FOREVER and the
+    // leader goes dark silently (observed 2026-08-05 post-restart). Bound the
+    // wait and resubscribe; for genuinely idle leaders this is a harmless
+    // periodic reconnect.
+    const STALE_STREAM_SECS: u64 = 600;
+    loop {
+        let resp = match tokio::time::timeout(
+            Duration::from_secs(STALE_STREAM_SECS),
+            stream.next(),
+        )
+        .await
+        {
+            Err(_) => {
+                return Err(anyhow!(
+                    "no items for {STALE_STREAM_SECS}s — resubscribing (stale stream guard)"
+                ));
+            }
+            Ok(None) => break,
+            Ok(Some(r)) => r,
+        };
         let detect_ms = now_ms();
         let sig = resp.value.signature.clone();
         if resp.value.err.is_some() {

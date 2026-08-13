@@ -31,6 +31,8 @@ pause_vault(paused: bool)                 owner
 execute_copy(args: CopyArgs)              registered executor
 convert_excess_to_rex(lamports: u64, min_out: u64)  executor  # CPI swap SOL→REX; I6 post-check; no fee
 owner_swap_rex_to_sol(qty: u64, min_out: u64)       owner     # input mint == config.rex_mint; no fee
+withdraw_rex(qty: u64)                              owner     # vault REX ATA → owner ATA; no fee (§2.4c)
+withdraw_as_rex(lamports: u64, min_out: u64)        owner     # free SOL → REX swap + deliver to owner ATA; no fee (§2.4c)
 claim_referral()                          referrer signer   # transfer accrued → referrer; accrued=0
 close_position()                          executor or owner # qty==0; rent→vault
 register_strategy(id: u16, leader: Pubkey, name: [u8;32], risk_band: u8, max_aum: u64)  admin
@@ -87,7 +89,8 @@ GET /strategies            → [{ id, name, riskBand, roi7d, winRate, capacityPc
 GET /vault/:owner          → { exists, owner, pda, freeSol, allocBySid, deployedBySid, lossCarryBySid, realizedPnlSol, totalBalanceLamports, claimableSol, referredBy: boolean }
 GET /activity/:owner?cursor→ { items: TradePublic[], nextCursor }
 GET /referrals/:owner      → { code, url, invited, active, lifetimeSol, claimableSol }
-POST /tx/prepare           → body { kind: 'deposit_init'|'withdraw'|'withdraw_with_unwind'|'subscribe'|'set_allocation'|'unsubscribe'|'claim', owner, params } → { txBase64, blockhash, lastValidBlockHeight }
+POST /tx/prepare           → body { kind: 'deposit_init'|'withdraw'|'withdraw_with_unwind'|'withdraw_rex'|'subscribe'|'set_allocation'|'unsubscribe'|'claim', owner, params } → { txBase64, blockhash, lastValidBlockHeight }
+                             # withdraw_rex (§2.4c): params {lamports: total value}; server sizes REX-delivery + free-SOL-swap legs from chain state
 WS  /stream/:owner         → { type: 'trade'|'balance'|'claim', payload }
 TradePublic = { id, mint, symbol, strategyName, entryTs, exitTs, durationS, pnlPct, sizeSol, matchedMs, sigEntry, sigExit }   // completed round-trips ONLY
 ```

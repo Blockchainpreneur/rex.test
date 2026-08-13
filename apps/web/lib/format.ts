@@ -24,6 +24,16 @@ export function fmtUsd(usd: number, opts?: { masked?: boolean; sign?: boolean })
   return `${sign}$${s}`;
 }
 
+/** $REX token quantity — compact, adaptive precision (dust stays visible, big
+ *  balances stay legible). Never masks here; the caller applies the privacy mask. */
+export function fmtRex(amount: number): string {
+  const abs = Math.abs(amount);
+  if (abs === 0) return '0';
+  if (abs >= 1_000_000) return `${(amount / 1_000_000).toLocaleString('en-US', { maximumFractionDigits: 2 })}M`;
+  const dp = abs >= 1000 ? 0 : abs >= 1 ? 2 : 4;
+  return amount.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: dp });
+}
+
 export function fmtPct(pct: number, opts?: { masked?: boolean }): string {
   if (opts?.masked) return MASK;
   const sign = pct > 0 ? '+' : '';

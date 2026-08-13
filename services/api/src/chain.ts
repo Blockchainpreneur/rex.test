@@ -113,4 +113,18 @@ export class Chain {
   async latestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: number }> {
     return this.connection.getLatestBlockhash('confirmed');
   }
+
+  /** SPL token account amount (0n when the account doesn't exist). */
+  async getAtaAmount(ata: PublicKey): Promise<bigint> {
+    const info = await this.connection.getAccountInfo(ata);
+    if (!info || info.data.length < 72) return 0n;
+    return info.data.readBigUInt64LE(64); // mint(32) + owner(32) + amount(8)
+  }
+
+  /** test_amm Pool reserves: disc(8) + mint(32) + bump(1) + sol u64 + token u64. */
+  async getPoolReserves(pool: PublicKey): Promise<{ sol: bigint; token: bigint } | null> {
+    const info = await this.connection.getAccountInfo(pool);
+    if (!info || info.data.length < 57) return null;
+    return { sol: info.data.readBigUInt64LE(41), token: info.data.readBigUInt64LE(49) };
+  }
 }

@@ -161,6 +161,51 @@ describe('withdraw_with_unwind', () => {
   });
 });
 
+describe('withdraw_rex', () => {
+  it('composes both legs: withdraw_rex delivery then withdraw_as_rex swap', () => {
+    const tx = composeTx(
+      'withdraw_rex',
+      owner,
+      { rexQty: 42n, lamports: 300_000_000n, minOut: 7n },
+      ctx(),
+    );
+    expect(tx.instructions).toHaveLength(2);
+    const [deliver, swap] = tx.instructions;
+    expect(Array.from(deliver!.data.subarray(0, 8))).toEqual(
+      Array.from(anchorDiscriminator('withdraw_rex')),
+    );
+    expect(deliver!.data.readBigUInt64LE(8)).toBe(42n);
+    expect(Array.from(swap!.data.subarray(0, 8))).toEqual(
+      Array.from(anchorDiscriminator('withdraw_as_rex')),
+    );
+    expect(swap!.data.readBigUInt64LE(8)).toBe(300_000_000n);
+    expect(swap!.data.readBigUInt64LE(16)).toBe(7n);
+    // owner signs both legs; fee payer = owner
+    expect(deliver!.keys[0]!.pubkey.equals(owner)).toBe(true);
+    expect(deliver!.keys[0]!.isSigner).toBe(true);
+    expect(swap!.keys[0]!.isSigner).toBe(true);
+  });
+
+  it('composes a single leg when the other is absent', () => {
+    const rexOnly = composeTx('withdraw_rex', owner, { rexQty: 5n }, ctx());
+    expect(rexOnly.instructions).toHaveLength(1);
+    const swapOnly = composeTx(
+      'withdraw_rex',
+      owner,
+      { lamports: 10n, minOut: 0n },
+      ctx(),
+    );
+    expect(swapOnly.instructions).toHaveLength(1);
+  });
+
+  it('rejects when both legs are empty or REX mint is missing', () => {
+    expect(() => composeTx('withdraw_rex', owner, {}, ctx())).toThrow(/rexQty or lamports/);
+    expect(() =>
+      composeTx('withdraw_rex', owner, { rexQty: 1n }, ctx({ rexMint: null })),
+    ).toThrow(/REX_MINT/);
+  });
+});
+
 describe('serialization', () => {
   it('produces an unsigned base64 tx with owner fee payer that round-trips', () => {
     const tx = composeTx('unsubscribe', owner, { sid: 2 }, ctx());
@@ -175,5 +220,28 @@ describe('serialization', () => {
     expect(() => composeTx('nope', owner, {}, ctx())).toThrow(/unknown/);
     expect(() => composeTx('withdraw', owner, {}, ctx())).toThrow(/lamports/);
     expect(() => composeTx('subscribe', owner, { sid: 1 }, ctx())).toThrow(/allocation/);
+  });
+});
+
+describe('mainnet guard', () => {
+  it('refuses /tx/prepare on mainnet — the devnet program does not exist there', async () => {
+    const { default: Fastify } = await import('fastify');
+    const { registerPrepareRoutes } = await import('../src/routes/prepare.js');
+    const { ENV } = await import('../src/env.js');
+    const prev = ENV.NETWORK;
+    ENV.NETWORK = 'mainnet';
+    try {
+      const app = Fastify();
+      registerPrepareRoutes(app, db, {} as never); // guard fires before chain/db are touched
+      const r = await app.inject({
+        method: 'POST',
+        url: '/tx/prepare',
+        payload: { kind: 'deposit_init', owner: owner.toBase58(), params: { lamports: 1 } },
+      });
+      expect(r.statusCode).toBe(404);
+      expect(r.json().error).toMatch(/mainnet/);
+    } finally {
+      ENV.NETWORK = prev;
+    }
   });
 });
